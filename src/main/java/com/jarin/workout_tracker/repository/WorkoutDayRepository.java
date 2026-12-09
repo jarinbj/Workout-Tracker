@@ -1,0 +1,29 @@
+package com.jarin.workout_tracker.repository;
+
+import com.jarin.workout_tracker.domain.WorkoutDay;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+import java.util.List;
+
+@Repository
+public class WorkoutDayRepository {
+
+    private final JdbcClient jdbcClient;
+
+    public WorkoutDayRepository(JdbcClient jdbcClient) {
+        this.jdbcClient = jdbcClient;
+    }
+
+    public List<WorkoutDay> findAllActive() {
+        String sql = """
+                SELECT id, name, rotation_order, is_active
+                FROM workout_days
+                WHERE is_active = TRUE
+                ORDER BY rotation_order
+                """;
+        return jdbcClient.sql(sql)
+                .query(WorkoutDay.class)
+                .list();
+    }
+}
