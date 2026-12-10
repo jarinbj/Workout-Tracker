@@ -26,4 +26,14 @@ public class WorkoutDayRepository {
                 .query(WorkoutDay.class)
                 .list();
     }
+
+    public boolean existsActiveById(Long id) {
+        String sql = """
+                SELECT EXISTS (SELECT 1 FROM workout_days WHERE id = :id AND is_active = TRUE)
+                """;
+        return jdbcClient.sql(sql)
+                .param("id", id)
+                .query(Boolean.class)
+                .single();
+    }
 }
