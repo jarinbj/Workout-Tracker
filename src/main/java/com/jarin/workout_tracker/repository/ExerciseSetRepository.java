@@ -1,0 +1,78 @@
+package com.jarin.workout_tracker.repository;
+
+import com.jarin.workout_tracker.domain.ExerciseSet;
+import com.jarin.workout_tracker.domain.SessionStats;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+import java.math.BigDecimal;
+import java.util.Optional;
+
+@Repository
+public class ExerciseSetRepository {
+    private final JdbcClient jdbcClient;
+
+    public ExerciseSetRepository(JdbcClient jdbcClient) {
+        this.jdbcClient = jdbcClient;
+    }
+
+    public int findNextSetNumber(Long sessionId, Long exerciseId)
+    {
+        String sql = """
+                SELECT COALESCE(MAX(set_number), 0) + 1 FROM exercise_sets WHERE session_id = :sessionId AND exercise_id = :exerciseId
+                """;
+        return jdbcClient.sql(sql)
+                .param("sessionId", sessionId)
+                .param("exerciseId", exerciseId)
+                .query(Integer.class)
+                .single();
+    }
+
+    public Optional<BigDecimal> findRunningPrE1rm(Long exerciseId)
+    {
+        String sql = """
+                SELECT ROUND(MAX(CASE WHEN es.reps = 1 THEN es.weight_lbs ELSE es.weight_lbs * (1 + es.reps / 30.0) END),2)
+                FROM exercise_sets es
+                JOIN workout_sessions ws on ws.id = es.session_id
+                WHERE es.exercise_id = :exerciseId
+                AND es.weight_lbs IS NOT NULL
+                AND es.weight_lbs > 0
+                AND es.reps IS NOT NULL
+                AND ws.status IN ('COMPLETED', 'IN_PROGRESS')
+                HAVING COUNT(*) FILTER (WHERE ws.status = 'COMPLETED') > 0
+                """;
+        return jdbcClient.sql(sql)
+                .param("exerciseId",exerciseId)
+                .query(BigDecimal.class)
+                .optional();
+    }
+
+    public ExerciseSet createSet(Long sessionId, Long exerciseId, int setNumber, BigDecimal weightLbs, Integer reps, Integer durationSeconds)
+    {
+        String sql = """
+                INSERT INTO exercise_sets (session_id, exercise_id, set_number, weight_lbs, reps, duration_seconds, logged_at)
+                VALUES (:sessionId,:exerciseId,:setNumber,:weightLbs,:reps,:durationSeconds,now())
+                RETURNING id, session_id, exercise_id, set_number, weight_lbs, reps, duration_seconds, logged_at
+                """;
+        return jdbcClient.sql(sql)
+                .param("sessionId", sessionId)
+                .param("exerciseId", exerciseId)
+                .param("setNumber", setNumber)
+                .param("weightLbs", weightLbs)
+                .param("reps", reps)
+                .param("durationSeconds", durationSeconds)
+                .query(ExerciseSet.class)
+                .single();
+    }
+
+    public SessionStats getSessionStats(Long sessionId)
+    {
+        String sql = """
+                SELECT count(*) as total_sets, COALESCE(SUM(weight_lbs * reps), 0) AS total_volume FROM exercise_sets WHERE session_id = :sessionId
+                """;
+        return jdbcClient.sql(sql)
+                .param("sessionId", sessionId)
+                .query(SessionStats.class)
+                .single();
+    }
+}
