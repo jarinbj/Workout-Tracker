@@ -5,9 +5,13 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+import java.util.HashMap;
+import java.util.Map;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -18,7 +22,21 @@ public class GlobalExceptionHandler {
     {
         ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "One or more fields failed validation.");
         problemDetail.setTitle("Validation Failed");
-        problemDetail.setProperty("Errors", ex.getBindingResult().getFieldErrors());
+
+        Map<String, String> errors = new HashMap<>();
+
+        for (FieldError error : ex.getBindingResult().getFieldErrors()) {
+            String key = error.getField();
+            String value = (error.getDefaultMessage() != null)
+                    ? error.getDefaultMessage()
+                    : "Invalid value";
+
+            // Only adds if the key isn't already in the map (keeps the first error)
+            errors.putIfAbsent(key, value);
+        }
+
+
+        problemDetail.setProperty("errors", errors);
 
         return problemDetail;
     }
