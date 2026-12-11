@@ -1,0 +1,38 @@
+package com.jarin.workout_tracker.api.v1;
+
+import com.jarin.workout_tracker.api.v1.dto.CreateExerciseRequest;
+import com.jarin.workout_tracker.api.v1.dto.ExerciseResponse;
+import com.jarin.workout_tracker.domain.Exercise;
+import com.jarin.workout_tracker.service.ExerciseService;
+
+import jakarta.validation.Valid;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
+
+import java.net.URI;
+
+@RestController
+@RequestMapping("/api/v1/exercises")
+public class ExerciseController {
+
+    private final ExerciseService exerciseService;
+
+    public ExerciseController(ExerciseService exerciseService) {
+        this.exerciseService = exerciseService;
+    }
+
+    @PostMapping
+    public ResponseEntity<ExerciseResponse> createExercise(@Valid @RequestBody CreateExerciseRequest createExerciseRequest)
+    {
+        Exercise exercise = exerciseService.createExercise(createExerciseRequest.workoutDayId(), createExerciseRequest.name(),
+                createExerciseRequest.muscleGroup(), createExerciseRequest.equipmentType(), createExerciseRequest.defaultNotes());
+
+        URI location = ServletUriComponentsBuilder.fromCurrentRequest().path("/{id}").buildAndExpand(exercise.id()).toUri();
+
+        return ResponseEntity.created(location).body(ExerciseResponse.from(exercise));
+    }
+}
