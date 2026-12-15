@@ -78,4 +78,12 @@ public class GlobalExceptionHandler {
 
         return problemDetail;
     }
+    @ExceptionHandler(InvalidSessionStateException.class)
+    public ProblemDetail handleInvalidSession(InvalidSessionStateException ex)
+    {
+        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
+        problemDetail.setTitle("Invalid Session State");
+
+        return problemDetail;
+    }
 }
