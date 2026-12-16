@@ -54,4 +54,29 @@ public class WorkoutSessionRepository {
                 .query(WorkoutSession.class)
                 .optional();
     }
+
+    public Optional<WorkoutSession> findActiveSession()
+    {
+        String sql = """
+                SELECT id, workout_day_id, status, started_at, completed_at, notes FROM workout_sessions WHERE status = 'IN_PROGRESS'
+                """;
+        return jdbcClient.sql(sql)
+                .query(WorkoutSession.class)
+                .optional();
+    }
+
+    // can we use this to then make a call to workout_days to find the full day? If not explain why, if it's not a good approach explain why.
+    public Optional<Long> findLatestCompletedRotationOrder()
+    {
+        String sql = """
+                SELECT rotation_order FROM workout_days wd
+                JOIN workout_sessions ws on wd.id = ws.workout_day_id
+                WHERE ws.status = 'COMPLETED'
+                ORDER BY completed_at DESC, id
+                DESC limit 1
+                """;
+        return jdbcClient.sql(sql)
+                .query(Long.class)
+                .optional();
+    }
 }

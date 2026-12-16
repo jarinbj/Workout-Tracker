@@ -5,6 +5,8 @@ import com.jarin.workout_tracker.domain.Exercise;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+import java.util.List;
+
 @Repository
 public class ExerciseRepository {
 
@@ -44,5 +46,19 @@ public class ExerciseRepository {
                 .param("id", id)
                 .query(Boolean.class)
                 .single();
+    }
+
+    public List<Exercise> findAllActiveByWorkoutDayId(Long workoutDayId) {
+        String sql = """
+                SELECT id, workout_day_id, name, muscle_group, equipment_type, default_notes, is_active
+                FROM exercises
+                WHERE is_active = TRUE
+                AND workout_day_id = :workoutDayId
+                ORDER BY id ASC
+                """;
+        return jdbcClient.sql(sql)
+                .param("workoutDayId", workoutDayId)
+                .query(Exercise.class)
+                .list();
     }
 }

@@ -1,11 +1,13 @@
 package com.jarin.workout_tracker.repository;
 
 import com.jarin.workout_tracker.domain.ExerciseSet;
+import com.jarin.workout_tracker.domain.LastCompletedExerciseSet;
 import com.jarin.workout_tracker.domain.SessionStats;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Optional;
 
 @Repository
@@ -74,5 +76,34 @@ public class ExerciseSetRepository {
                 .param("sessionId", sessionId)
                 .query(SessionStats.class)
                 .single();
+    }
+
+    public List<LastCompletedExerciseSet> findLastCompletedSetsForWorkoutDay(Long workoutDayId)
+    {
+        String sql = """
+                        WITH ranked_sets AS (
+                            SELECT
+                            es.exercise_id, es.session_id, ws.completed_at, es.set_number, es.weight_lbs, es.reps, es.duration_seconds,
+                                DENSE_RANK() OVER (
+                                    PARTITION BY es.exercise_id
+                                    ORDER BY ws.completed_at DESC, es.session_id DESC
+                                ) AS session_rank
+                            FROM exercise_sets es
+                            JOIN workout_sessions ws ON ws.id = es.session_id
+                            JOIN exercises e ON e.id = es.exercise_id
+                            WHERE ws.status ='COMPLETED'
+                              AND e.workout_day_id = :workoutDayId
+                              AND e.is_active = TRUE
+                        )
+                        SELECT
+                        exercise_id, session_id, completed_at, set_number, weight_lbs, reps, duration_seconds
+                        FROM ranked_sets
+                        WHERE session_rank = 1
+                        ORDER BY exercise_id ASC, set_number ASC
+                """;
+        return jdbcClient.sql(sql)
+                .param("workoutDayId", workoutDayId)
+                .query(LastCompletedExerciseSet.class)
+                .list();
     }
 }
