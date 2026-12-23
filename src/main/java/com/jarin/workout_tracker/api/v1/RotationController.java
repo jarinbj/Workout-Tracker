@@ -26,12 +26,15 @@ public class RotationController {
 
         WorkoutSession activeSession = nextRotation.activeSession();
         ActiveSessionSummaryResponse activeSessionResponse;
-        if (activeSession != null) activeSessionResponse = new ActiveSessionSummaryResponse(
-                activeSession.id(),
-                activeSession.startedAt(),
-                activeSession.notes()
-        );
-        else activeSessionResponse = null;
+        if (activeSession != null) {
+            activeSessionResponse = new ActiveSessionSummaryResponse(
+                    activeSession.id(),
+                    activeSession.startedAt(),
+                    activeSession.notes()
+            );
+        } else {
+            activeSessionResponse = null;
+        }
 
         WorkoutDay day = nextRotation.workoutDayLastSession().workoutDay();
         WorkoutDayResponse dayResponse = WorkoutDayResponse.from(day);

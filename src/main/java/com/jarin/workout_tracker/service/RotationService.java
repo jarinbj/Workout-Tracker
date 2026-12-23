@@ -8,6 +8,7 @@ import com.jarin.workout_tracker.exception.ResourceNotFoundException;
 import com.jarin.workout_tracker.repository.WorkoutDayRepository;
 import com.jarin.workout_tracker.repository.WorkoutSessionRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Optional;
@@ -24,6 +25,7 @@ public class RotationService {
         this.workoutDayService = workoutDayService;
     }
 
+    @Transactional(readOnly = true)
     public NextRotation getNextRotation()
     {
         Optional<WorkoutSession> activeSession = workoutSessionRepository.findActiveSession();

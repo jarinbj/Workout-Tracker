@@ -6,6 +6,7 @@ import com.jarin.workout_tracker.repository.ExerciseRepository;
 import com.jarin.workout_tracker.repository.ExerciseSetRepository;
 import com.jarin.workout_tracker.repository.WorkoutDayRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -29,6 +30,7 @@ public class WorkoutDayService {
         return workoutDayRepository.findAllActive();
     }
 
+    @Transactional(readOnly = true)
     public WorkoutDayLastSession getLastSessionForWorkoutDay(Long workoutDayId)
     {
         WorkoutDay activeById = workoutDayRepository.findActiveById(workoutDayId).orElseThrow(() -> new ResourceNotFoundException("Could not find workout day for id: " + workoutDayId));
