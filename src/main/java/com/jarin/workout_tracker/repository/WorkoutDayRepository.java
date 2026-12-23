@@ -5,6 +5,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
+import java.util.Optional;
 
 @Repository
 public class WorkoutDayRepository {
@@ -35,5 +36,27 @@ public class WorkoutDayRepository {
                 .param("id", id)
                 .query(Boolean.class)
                 .single();
+    }
+
+    public Optional<WorkoutDay> findById(Long id)
+    {
+        String sql = """
+                SELECT id, name, rotation_order, is_active FROM workout_days WHERE id = :id
+                """;
+        return jdbcClient.sql(sql)
+                .param("id", id)
+                .query(WorkoutDay.class)
+                .optional();
+    }
+
+    public Optional<WorkoutDay> findActiveById(Long id)
+    {
+        String sql = """
+                SELECT id, name, rotation_order, is_active FROM workout_days WHERE id = :id AND is_active = TRUE
+                """;
+        return jdbcClient.sql(sql)
+                .param("id", id)
+                .query(WorkoutDay.class)
+                .optional();
     }
 }

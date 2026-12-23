@@ -54,4 +54,27 @@ public class WorkoutSessionRepository {
                 .query(WorkoutSession.class)
                 .optional();
     }
+
+    public Optional<WorkoutSession> findActiveSession()
+    {
+        String sql = """
+                SELECT id, workout_day_id, status, started_at, completed_at, notes FROM workout_sessions WHERE status = 'IN_PROGRESS'
+                """;
+        return jdbcClient.sql(sql)
+                .query(WorkoutSession.class)
+                .optional();
+    }
+
+    public Optional<Integer> findLatestCompletedRotationOrder()
+    {
+        String sql = """
+                SELECT wd.rotation_order FROM workout_days wd
+                JOIN workout_sessions ws ON wd.id = ws.workout_day_id
+                WHERE ws.status = 'COMPLETED'
+                ORDER BY ws.completed_at DESC, ws.id DESC limit 1
+                """;
+        return jdbcClient.sql(sql)
+                .query(Integer.class)
+                .optional();
+    }
 }
