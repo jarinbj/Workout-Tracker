@@ -1,7 +1,7 @@
 # **Workout Progression API — Design Document & Roadmap**
 
-*Author: Jarin Jensen \| Created: December 8, 2026 \| Status: In Progress (Milestones 1, 2 & 3 Complete — Milestone 4: Core AWS Building Blocks Next)*  
-*Target Stack: Java 25 (LTS), Spring Boot 4.2, Maven, PostgreSQL 19, Flyway, Spring Data JDBC (JdbcClient), JUnit 5 & Mockito, OpenAPI/Swagger UI, Docker Compose, GitHub Actions, AWS S3 (IAM).*  
+*Author: Jarin Jensen \| Created: December 8, 2026 \| Status: In Progress (Milestones 1, 2 & 3 Complete — Milestone 4: Mobile-First Gym Web UI Next)*  
+*Target Stack: Java 25 (LTS), Spring Boot 4.2, Maven, PostgreSQL 19, Flyway, Spring Data JDBC (JdbcClient), JUnit 5 & Mockito, OpenAPI/Swagger UI, React + TypeScript + Vite + Tailwind CSS (`/frontend`), Docker Compose, GitHub Actions, AWS S3 (IAM).*  
 *Shared Brain Location: docs/DESIGN.md in Git (live source of truth for Google Antigravity as of December 27, 2026); this Google Doc serves as the milestone snapshot/backup.*
 
 # **1\. Problem Statement & Goals**
@@ -12,13 +12,13 @@ Tracking strength workouts in a flat notes app (e.g., Samsung Notes) works for r
 
 ## **Project Goals**
 
-* **Practical daily utility:** Replace flat workout notes with an append-only backend API hosted privately on a Proxmox home lab (reachable over Tailscale) and usable from a phone via Swagger UI or a lightweight mobile shortcut.  
+* **Practical daily utility:** Replace flat workout notes with an append-only backend API hosted privately on a Proxmox home lab (reachable over Tailscale) paired with a thin, mobile-first web UI (`/frontend`) for fast between-sets logging at the gym (plus Swagger UI for API inspection).  
 * **Portfolio-grade backend craft:** Serve as a clean, non-proprietary public GitHub repository demonstrating production habits: relational schema design, Flyway migrations, non-trivial PostgreSQL queries (JOINs, GROUP BY/HAVING, CTEs, window functions), clean Spring Boot architecture, JUnit 5/Mockito tests, Docker multi-stage builds, GitHub Actions CI, and least-privilege AWS S3 backups.  
 * **Professional AI-assisted workflow & skill reinforcement:** Approach the project like a real workplace codebase—owning architecture, design trade-offs, edge cases, SQL/system understanding, and skeptical PR review while using AI pragmatically to accelerate boilerplate (DTOs, controllers, JUnit 5/Mockito tests, smoke-test scripts) and collaborate on implementation.
 
-## **Explicit Non-Goals (Out of Scope for v1)**
+## **Explicit Non-Goals (Out of Scope for v1 / v1.1)**
 
-* **No custom frontend:** No React, Vue, Angular, Thymeleaf, or custom CSS. Interactive API usage happens via built-in Swagger/OpenAPI UI (or curl / phone HTTP shortcuts).  
+* **No heavyweight native mobile or over-engineered frontend:** No Android Studio, React Native, APK builds, offline IndexedDB sync queues, or heavy frontend state/charting frameworks. Milestone 4 adds a thin, AI-assisted mobile-first React + TypeScript + Vite + Tailwind web UI in `/frontend` strictly for gym utility, while backend architecture and SQL remain the primary hands-on showcase.  
 * **No multi-user SaaS auth in v1:** Single-user system protected at the network layer via private Tailscale access (optional static `X-API-Key` header filter later if exposed beyond localhost/Tailscale).  
 * **No orchestration bloat:** No Kubernetes, Terraform, microservices, or message queues. One Spring Boot service \+ one PostgreSQL database.  
 * **No over-modeled fitness features:** No social feeds, workout video hosting, barcode calorie scanners, or wearable integrations in v1.
@@ -110,6 +110,9 @@ All endpoints live under `/api/v1`, validate payloads with Bean Validation (`@Va
 * **ADR-07: Primary-Day Catalog with Decoupled Cross-Day Exercise History**  
   * *Decision:* Keep `exercises.workout_day_id` as each machine's primary/home day for v1 rotation templates, while explicitly allowing any active `exercise_id` to be logged inside any `IN_PROGRESS` session (`POST /api/v1/sessions/{sessionId}/sets`). All history, PR detection (e1RM), and "last time" queries (`rotation/next`, `workout-days/{id}/last-session`, `exercises/{id}/history`) MUST scope strictly by `exercise_id` across `COMPLETED` sessions—never filtering by `workout_sessions.workout_day_id`. Session detail and summary queries MUST join `exercise_sets` directly to `exercises` on `exercise_id` rather than joining through `workout_sessions.workout_day_id`.  
   * *Trade-off:* Avoids an early Many-to-Many join-table refactor (`workout_day_exercises`) during Milestone 1 while supporting real-world gym behavior (swapping workout days or hitting off-day machines mid-session without corrupting rotation order or splitting machine progression history). Full Many-to-Many day scheduling and nullable `workout_sessions.workout_day_id` for freestyle sessions are deferred to the Parking Lot.
+* **ADR-08: Monorepo `/frontend` with Same-Origin Static Serving via Multi-Stage Docker Build**  
+  * *Decision:* Place the thin mobile-first React + TypeScript + Vite + Tailwind web UI in a `/frontend` directory within this repository. Use Vite's dev proxy (`/api` -> `http://localhost:8080`) for local development, and add a `node:22-alpine` build stage to `Dockerfile` that bundles `frontend/dist/` into Spring Boot static resources with a minimal SPA route fallback controller/config (preserving RFC 7807 `ProblemDetail` `404`s on `/api/**` and keeping `/swagger-ui/**` and `/v3/api-docs/**` accessible). Defer HTTPS via `tailscale serve` and full Service Worker standalone PWA installation until multi-user / direct Tailscale node expansion (Parking Lot).  
+  * *Trade-off:* Adds a short Node build stage to Docker builds when `/frontend` changes, in exchange for single-workspace DTO/UI contract alignment for AI-assisted development, zero production CORS configuration, zero extra containers or RAM overhead on the 2 GB Proxmox LXC, and single-command `docker compose up -d --build` deploys.
 
 # **5\. Phased Implementation Roadmap**
 
@@ -147,27 +150,33 @@ All endpoints live under `/api/v1`, validate payloads with Bean Validation (`@Va
 - [x] Open a test PR with an intentionally failing JUnit assertion to confirm CI fails closed, fix it, and merge green (Completed — Issue \#19).  
 - [x] Add a clean top-level `README.md` with project overview, architecture summary, CI status badge, quick local run steps (`docker compose up`), and a link to `docs/DESIGN.md` (Completed — Issue \#19).
 
-## **Milestone 4: Core AWS Building Blocks (Tier 2 — AWS)**
+## **Milestone 4: Mobile-First Gym Web UI (`/frontend`)**
+
+- [ ] Add UI-enabler backend endpoints: `GET /api/v1/sessions/{sessionId}` (session detail + logged sets for mid-workout reload recovery, ADR-07 compliant), `GET /api/v1/exercises` (active exercise catalog for off-day logging and history selection), and `DELETE /api/v1/sessions/{sessionId}/sets/{setId}` (undo mistyped sets on `IN_PROGRESS` sessions only).  
+- [ ] Scaffold `/frontend` (React + TypeScript + Vite + Tailwind CSS with Vite `/api` dev proxy) and build the core gym loop: Today / Rotation Home (with day switcher and machine `defaultNotes`) and Active Session Logger (large mobile tap targets, pinned last-session sets, live PR badges, mid-workout reload recovery, undo set, off-day exercise picker, rest timer, Complete/Abandon flow).  
+- [ ] Add secondary Progress & Catalog views: Exercise Progression History (`GET /api/v1/exercises/{id}/history`), Weekly Muscle Volume (`GET /api/v1/stats/weekly-volume`), and quick modals to add workout days and exercises (`POST /api/v1/workout-days`, `POST /api/v1/exercises`).  
+- [ ] Package `/frontend` into the multi-stage `Dockerfile` (`node:22-alpine` -> Spring Boot static resources + SPA fallback preserving `/api/**` 404s and `/swagger-ui/**`), add a `frontend` build/typecheck job to `.github/workflows/ci.yml`, add mobile web manifest/icons, update `docs/DEPLOYMENT.md` & `README.md`, and verify live on Proxmox from a phone over Tailscale.
+
+## **Milestone 5: Core AWS Building Blocks (Tier 2 — AWS)**
 
 - [ ] Ensure AWS root MFA and a low monthly billing alarm (\$5–\$10) are active before creating any resources.  
 - [ ] Create a private S3 bucket (block all public access, default encryption enabled) and a least-privilege IAM policy/user scoped strictly to `s3:PutObject` and `s3:ListBucket` on `backups/workout-tracker/*`.  
 - [ ] Extend the Proxmox backup script to upload nightly compressed `pg_dump` files to S3 and verify a restore into your local dev Postgres database works end-to-end.  
 - [ ] *(Optional Cloud Lab)* Run a short-lived ECS Fargate \+ private RDS PostgreSQL dry run with locked-down security groups, inspect logs in CloudWatch, then tear down all compute/DB resources to keep AWS spend near zero.
 
-## **Later / Nice-to-Have Ideas (Strictly After Milestone 3\)**
+## **Later / Nice-to-Have Ideas (Post-Core)**
 
 - [ ] Add a minimal `X-API-Key` Spring filter if you ever expose the API beyond Tailscale.  
 - [ ] Add Testcontainers integration tests (`@Testcontainers` \+ real PostgreSQL container) to verify Flyway migrations and window-function SQL queries directly in CI.  
-- [ ] Build a quick Android / HTTP Shortcuts button on your phone to hit `GET /api/v1/rotation/next` and `POST /api/v1/sessions` in two taps at the gym.  
 - [ ] Add optional daily nutrition/calorie summary logging as a separate `daily_nutrition_logs` table with rolling 7-day average SQL queries.
 
 # **6\. Sprint Log & Issue Backlog**
 
 ## **Current Snapshot**
 
-* **Active Milestone:** Milestone 4 — Core AWS Building Blocks (Milestones 1, 2 & 3 complete; ready to create and start Milestone 4 issue)  
+* **Active Milestone:** Milestone 4 — Mobile-First Gym Web UI (`/frontend`) (Milestones 1, 2 & 3 complete; Milestone 5: Core AWS Building Blocks shifted after Milestone 4)  
 * **Last Completed Issue:** Issue \#19 (Add GitHub Actions CI pipeline and top-level `README.md` — `.github/workflows/ci.yml` with two gated checks `Unit Tests` -> `Docker Build` + ADR-03 JAR hygiene verification, `mvnw` executable mode `100755`, `.dockerignore` `.github/` exclusion, and top-level `README.md` with live CI badge; verified green CI, fail-closed red `Unit Tests` / skipped `Docker Build` on PR, and green revert) — merged December 28, 2026 (PR \#20)  
-* **Next Active Issue:** Queued (Not Yet in GitHub) — Milestone 4: Automate offsite AWS S3 uploads for nightly Proxmox `pg_dump` backups  
+* **Next Active Issue:** Issue \#21 — \[Milestone 4 \| backend, sql\] Add UI-enabler session detail, exercise list, and in-progress set deletion endpoints  
 * **Live Endpoints:** `GET /api/v1/health`, `GET /api/v1/workout-days`, `POST /api/v1/workout-days`, `GET /api/v1/workout-days/{id}/last-session`, `GET /api/v1/rotation/next`, `POST /api/v1/exercises`, `GET /api/v1/exercises/{id}/history`, `POST /api/v1/sessions`, `POST /api/v1/sessions/{sessionId}/sets`, `PATCH /api/v1/sessions/{sessionId}/complete`, `PATCH /api/v1/sessions/{sessionId}/abandon`, `GET /api/v1/stats/weekly-volume`  
 * **Current Flyway State:** `src/main/resources/db/migration/V1__init.sql` (schema \+ indexes) and `src/main/resources/db/local/R__seed_rotation.sql` (local-only repeatable seed with 5 workout days and 24 exercises)  
 * **Architecture:** Strict one-way package-by-layer (`api/v1`, `api/v1/dto`, `service`, `repository`, `domain`, `exception`, `config`)  
@@ -190,7 +199,49 @@ All endpoints live under `/api/v1`, validate payloads with Bean Validation (`@Va
 
 ## **Up Next (Ready Queue)**
 
-* **Queued (Not Yet in GitHub) — \[Milestone 4 \| devops\] Automate offsite AWS S3 uploads for nightly Proxmox `pg_dump` backups** (Est: 0.5–1 day)  
+* **Issue \#21 — \[Milestone 4 \| backend, sql\] Add UI-enabler session detail, exercise list, and in-progress set deletion endpoints** (Est: 1–1.5 days)  
+  * **Goal:** Close the 3 backend API gaps needed for a reliable mobile gym UI: reloading logged sets mid-workout without losing state (ADR-05), browsing/picking any active exercise including off-day machines (ADR-07), and undoing a mistyped set during an active session.  
+  * **Scope:**  
+    * Add `GET /api/v1/sessions/{sessionId}` returning session metadata (`id`, `workoutDayId`, `workoutDayName`, `status`, `startedAt`, `completedAt`, `notes`) plus all logged sets joined directly to `exercises` on `exercise_id` (ADR-07 cross-day compliant, ordered chronologically by `logged_at ASC, id ASC`), returning `404 ProblemDetail` if the session does not exist.  
+    * Add `GET /api/v1/exercises` returning all active exercises (`e.is_active = TRUE`) joined with active `workout_days` (ordered by `wd.rotation_order ASC, e.name ASC`) as clean response DTOs (including `workoutDayId` and `workoutDayName`).  
+    * Add `DELETE /api/v1/sessions/{sessionId}/sets/{setId}` returning `204 No Content` when deleting a set from an `IN_PROGRESS` session, guarded so `COMPLETED`/`ABANDONED` sessions return `409 Conflict` (`InvalidSessionStateException`) and missing sessions, missing sets, or sets belonging to another session return `404 Not Found`.  
+  * **Edge Cases:** `GET /api/v1/sessions/{sessionId}` with zero logged sets returns `sets: []`; cross-day sets logged under ADR-07 appear with their true `exerciseName`/`muscleGroup`/`equipmentType`; deleting a set does not break `findNextSetNumber` (`COALESCE(MAX(set_number), 0) + 1` avoids unique constraint collisions); `DELETE` with a valid `setId` from a *different* `sessionId` returns `404` and never deletes across sessions; inactive exercises are excluded from `GET /api/v1/exercises` while historical logged sets on `GET /api/v1/sessions/{sessionId}` still render cleanly.  
+  * **Acceptance Criteria:** All 3 endpoints follow ADR-02 (`JdbcClient`) and ADR-06 (`Controller -> Service -> Repository -> domain`, Java record DTOs, RFC 7807 `ProblemDetail` errors); Swagger UI reflects all 3 endpoints; `.\mvnw.cmd test` passes DB-free.  
+  * **Unit Test & Verification Checklist:** Add JUnit 5/Mockito service tests + `@WebMvcTest` controller tests for `GET /sessions/{id}` (found with sets, empty sets, 404), `GET /exercises` (ordered active list, empty list), and `DELETE /sessions/{id}/sets/{setId}` (204 happy path, 404 missing session, 404 missing/wrong-session set, 409 completed/abandoned session); run live `curl`/Swagger smoke tests against local PostgreSQL 19.
+
+* **Issue \#22 — \[Milestone 4 \| frontend\] Scaffold `/frontend` and build core gym flow (Rotation Home & Active Session Logger)** (Est: 1–2 days)  
+  * **Goal:** Deliver the primary phone-friendly gym workflow in `/frontend` (React + TypeScript + Vite + Tailwind CSS) so workouts can be started, logged set-by-set with live PR feedback, reloaded safely mid-workout, and completed/abandoned with big tap targets.  
+  * **Scope:**  
+    * Scaffold `/frontend` (React + TypeScript + Vite + Tailwind CSS) with Vite dev proxy (`/api` -> `http://localhost:8080`) and a typed API client + RFC 7807 `ProblemDetail` error parser matching `api/v1/dto/*`.  
+    * **Today / Rotation Home view:** Fetch `GET /api/v1/rotation/next` (plus day switcher via `GET /api/v1/workout-days` and `GET /api/v1/workout-days/{id}/last-session`), displaying active/next day, machine `defaultNotes`, last-time sets, and a prominent **Start / Resume Workout** action.  
+    * **Active Session Logger view:** Mobile-first dark UI (`390px` phone viewport primary target) with pinned last-session benchmarks per machine, smart input fields by `equipmentType` (`weightLbs` + `reps`, bodyweight `reps`, cardio `durationSeconds`), pre-filled weight/reps from prior set, instant PR badge (`isPersonalRecord` + `estimated1Rm`), mid-workout reload restoration via `GET /api/v1/sessions/{sessionId}`, per-set undo/delete button (`DELETE /api/v1/sessions/{sessionId}/sets/{setId}`), off-day exercise picker (`GET /api/v1/exercises`), lightweight client-side rest timer, and Complete/Abandon confirmation modals displaying `SessionSummaryResponse`.  
+  * **Edge Cases:** Empty catalog (0 workout days or 0 exercises on a day) shows a clean empty state instead of crashing; browser reload mid-session restores active session + logged sets seamlessly; `409 Conflict` (concurrent session or already-finished session) surfaces clear user feedback and resyncs state; cardio/bodyweight sets handle `null` `weightLbs`/`estimated1Rm` gracefully.  
+  * **Acceptance Criteria:** `npm run build` (TypeScript typecheck + Vite bundle) passes cleanly with zero errors; full start -> log sets -> PR display -> reload page -> undo set -> off-day set -> complete/abandon loop verified against local Spring Boot + PostgreSQL in a mobile viewport (`390x844`).  
+  * **Unit Test & Verification Checklist:** `npm run build` succeeds; `.\mvnw.cmd test` stays green; manual/browser walkthrough verified across empty, weighted, bodyweight, cardio, cross-day, reload, and error states.
+
+* **Issue \#23 — \[Milestone 4 \| frontend\] Add Progress History, Weekly Volume & Quick Catalog Management views** (Est: 1 day)  
+  * **Goal:** Complete the daily gym web UI by adding lightweight progression/volume reporting and in-app forms to add new workout days or machines without opening Swagger UI.  
+  * **Scope:**  
+    * **Exercise Progression History view:** Exercise selector backed by `GET /api/v1/exercises` displaying chronological sessions from `GET /api/v1/exercises/{id}/history` with top-weight and volume deltas (`topWeightDeltaLbs`, `volumeDeltaLbs`), workout day badge, and null-safe cardio/bodyweight rendering.  
+    * **Weekly Muscle Volume view:** Mobile-friendly breakdown of `GET /api/v1/stats/weekly-volume` with week navigation (`weekStart` Monday picker) and clean handling of zero-volume muscle groups.  
+    * **Quick Catalog Management:** Clean modal/drawer forms for `POST /api/v1/workout-days` and `POST /api/v1/exercises` with client-side + server-side RFC 7807 field validation display (`400`/`409`) and automatic list refresh after creation.  
+  * **Edge Cases:** Exercises with zero completed history show a clear empty state; first session in history renders `null` deltas cleanly (no `NaN` or `+null`); duplicate day name/rotation order or duplicate exercise name (`409 Conflict`) displays the backend `ProblemDetail` message inline without clearing user input.  
+  * **Acceptance Criteria:** All 3 views navigate cleanly via mobile bottom navigation bar on `390px` viewport; `npm run build` passes cleanly; new workout days and exercises created in the UI immediately appear in Rotation Home and the off-day exercise picker.  
+  * **Unit Test & Verification Checklist:** `npm run build` succeeds; browser verification against local Spring Boot + PostgreSQL covers history with/without deltas, weekly volume across weeks, and catalog creation + `400`/`409` validation handling.
+
+* **Issue \#24 — \[Milestone 4 \| devops, frontend\] Package `/frontend` into multi-stage Docker build, CI pipeline & Proxmox deploy** (Est: 1 day)  
+  * **Goal:** Ship `/frontend` as a same-origin production bundle inside the existing Spring Boot Docker image (ADR-08) with zero extra containers or CORS config, gated by GitHub Actions CI, and verified live on Proxmox from a phone over Tailscale.  
+  * **Scope:**  
+    * Update `Dockerfile` with a `node:22-alpine` stage (`npm ci && npm run build`) copying `frontend/dist/` into Spring Boot static resources (`src/main/resources/static/` or `/app/static`), and update `.dockerignore` (`frontend/node_modules`, `frontend/dist`, etc.) so Docker builds stay lean and ADR-03 compliant.  
+    * Add a minimal SPA route fallback controller/config forwarding client-side routes to `index.html` while keeping `/api/**` returning RFC 7807 `ProblemDetail` `404` and keeping `/swagger-ui/**` + `/v3/api-docs/**` working.  
+    * Add mobile web manifest (`manifest.webmanifest`) and app icons in `/frontend/public/` for clean mobile browser/home-screen bookmarking over HTTP LAN/Tailscale.  
+    * Add a `frontend` build/typecheck job to `.github/workflows/ci.yml` and confirm the `Docker Build` + ADR-03 JAR hygiene verification pass cleanly.  
+    * Update `docs/DEPLOYMENT.md` and `README.md` with local dev (`npm run dev` + Spring Boot) and single-command Proxmox deploy steps, then deploy and smoke-test live on Proxmox over cellular + Tailscale.  
+  * **Edge Cases:** Direct browser navigation/refresh on deep client routes (e.g., `/history`, `/stats`) loads the React app instead of Spring's 404; unknown `/api/v1/does-not-exist` STILL returns JSON `404 ProblemDetail` (not `index.html`); `/swagger-ui/index.html` remains reachable; container RAM footprint stays well within the `512m` limit on Proxmox LXC; `.env` and `db/local/` remain excluded from the production JAR.  
+  * **Acceptance Criteria:** `docker compose up -d --build` serves the full UI at `http://<host>:8080/` and API at `/api/v1/*` on one origin with zero CORS; GitHub Actions CI passes (`Unit Tests`, `Frontend Build`, `Docker Build` + ADR-03 check); live phone test over cellular + Tailscale succeeds on Proxmox.  
+  * **Unit Test & Verification Checklist:** Add `@WebMvcTest` verifying SPA fallback routing vs. `/api/**` 404 `ProblemDetail`; `.\mvnw.cmd test`, `npm run build`, local Docker build + `docker stats` check, GitHub Actions green, and live Proxmox cellular+Tailscale phone verification.
+
+* **Queued (Not Yet in GitHub) — \[Milestone 5 \| devops\] Automate offsite AWS S3 uploads for nightly Proxmox `pg_dump` backups** (Est: 0.5–1 day)  
   * **Goal:** Protect Proxmox workout data against local host or disk failure by extending the nightly backup workflow to upload verified compressed `pg_dump` snapshots to a private, encrypted AWS S3 bucket using least-privilege IAM credentials, and prove end-to-end restore from S3.  
   * **Scope:**  
     * Verify AWS root MFA and a low monthly billing alarm (\$5–\$10) are active before provisioning any AWS resources.  
@@ -206,7 +257,7 @@ All endpoints live under `/api/v1`, validate payloads with Bean Validation (`@Va
 * Optional CI speedup: remove `needs: test` in `.github/workflows/ci.yml` to run `Unit Tests` and `Docker Build` in parallel if faster PR turnaround is preferred over gated skipping.  
 * Remove unused Spring Initializr `HELP.md` stub from repo root.  
 * Bootstrap real 5-day workout rotation and machines on the live Proxmox instance via Swagger UI (deferred from Issue \#13 Step 5 until ready to load real gym machines).  
-* Optional future Tailscale direct node / sidecar on the Proxmox LXC (only needed later if wanting automatic HTTPS via `tailscale serve` or Tailscale Node Sharing with someone on a separate tailnet).  
+* Optional future Tailscale direct node / sidecar on the Proxmox LXC (deferred until multi-user / Tailscale Node Sharing expansion; also unlocks automatic HTTPS via `tailscale serve` and full Service Worker standalone PWA installation via `vite-plugin-pwa`).  
 * Split "Leg Curl Machine (Seated or Lying)" into two separate exercises once PR tracking begins (60-70 lb resistance difference between machines).  
 * Sync `docs/DESIGN.md` back to this Google Drive Design Doc snapshot/backup at the end of each milestone.  
 * Add `PATCH /api/v1/exercises/{id}` to edit/prune `default_notes` on an exercise anytime to prevent bloat.  
@@ -217,7 +268,7 @@ All endpoints live under `/api/v1`, validate payloads with Bean Validation (`@Va
 * Full catalog decoupling (`V2` Flyway migration): replace `exercises.workout_day_id` with a Many-to-Many `workout_day_exercises` join table (allowing the same machine to appear on multiple template days with unified history) and optionally make `workout_sessions.workout_day_id` nullable for ad-hoc freestyle sessions (updating `GET /api/v1/rotation/next` to skip freestyle sessions when calculating the next rotation day).  
 * 2-user household support (future Flyway migration): add a lightweight `users` table with static per-user `X-API-Key` header auth over Tailscale, backfill `user_id` (defaulting existing records to user 1\) on user-scoped tables so each user has independent rotations, PRs, and machine `default_notes`, and rebuild `idx_one_active_session` on `(user_id, status)` so both users can log concurrent active sessions without hitting a 409 Conflict.  
 * Extend `GET /api/v1/stats/weekly-volume` with an optional flexible date range (e.g., custom `days` window beyond 7 days or a multi-week `DATE_TRUNC('week', completed_at)` time-series endpoint) for longer-term volume trends and future frontend/dashboard charts.  
-* Optional Swagger UI alternatives (post-Milestone 2, alongside the Android HTTP Shortcuts idea in Section 5): drop in Scalar reading `/v3/api-docs` (via a tiny static HTML page if Spring Boot 4.2 starter compatibility lags) for a cleaner dark-mode browser API viewer, and/or serve a single lightweight static `index.html` from `src/main/resources/static/` with large mobile tap targets for live gym logging without adding a React/Node frontend build.
+* Frontend enhancements deferred past Milestone 4: offline-first IndexedDB write queue, interactive multi-week progression chart libraries, and custom UI themes.  
 
 ## **Sprint Workflow Protocol (Git-Native Antigravity Workflow)**
 
