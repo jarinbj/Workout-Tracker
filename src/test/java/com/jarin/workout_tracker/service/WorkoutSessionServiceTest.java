@@ -1,5 +1,6 @@
 package com.jarin.workout_tracker.service;
 
+import com.jarin.workout_tracker.api.v1.dto.AbandonSessionRequest;
 import com.jarin.workout_tracker.api.v1.dto.CompleteSessionRequest;
 import com.jarin.workout_tracker.api.v1.dto.LogSetRequest;
 import com.jarin.workout_tracker.api.v1.dto.StartSessionRequest;
@@ -331,6 +332,88 @@ class WorkoutSessionServiceTest {
 
         assertThrows(InvalidSessionStateException.class, () -> workoutSessionService.completeSession(10L, null));
         verify(exerciseSetRepository, never()).getSessionStats(anyLong());
+    }
+
+    // --- abandonSession ---
+
+    @Test
+    void abandonSession_withNotesBody_trimsNotesAndReturnsAbandonedSession() {
+        AbandonSessionRequest request = new AbandonSessionRequest("  Started wrong day  ");
+        WorkoutSession abandoned = new WorkoutSession(
+                10L, 1L, SessionStatus.ABANDONED, START_TIME, COMPLETE_TIME, "Started wrong day"
+        );
+        when(workoutSessionRepository.abandonSession(10L, true, "Started wrong day"))
+                .thenReturn(Optional.of(abandoned));
+
+        WorkoutSession result = workoutSessionService.abandonSession(10L, request);
+
+        assertEquals(abandoned, result);
+        verify(workoutSessionRepository).abandonSession(10L, true, "Started wrong day");
+        verify(workoutSessionRepository, never()).findById(anyLong());
+    }
+
+    @Test
+    void abandonSession_withBlankNotesBody_clearsExistingNotes() {
+        AbandonSessionRequest request = new AbandonSessionRequest("   ");
+        WorkoutSession abandoned = new WorkoutSession(
+                10L, 1L, SessionStatus.ABANDONED, START_TIME, COMPLETE_TIME, null
+        );
+        when(workoutSessionRepository.abandonSession(10L, true, null))
+                .thenReturn(Optional.of(abandoned));
+
+        WorkoutSession result = workoutSessionService.abandonSession(10L, request);
+
+        assertNull(result.notes());
+        verify(workoutSessionRepository).abandonSession(10L, true, null);
+        verify(workoutSessionRepository, never()).findById(anyLong());
+    }
+
+    @Test
+    void abandonSession_withoutBody_preservesExistingNotes() {
+        WorkoutSession abandoned = new WorkoutSession(
+                10L, 1L, SessionStatus.ABANDONED, START_TIME, COMPLETE_TIME, "Initial note"
+        );
+        when(workoutSessionRepository.abandonSession(10L, false, null))
+                .thenReturn(Optional.of(abandoned));
+
+        WorkoutSession result = workoutSessionService.abandonSession(10L, null);
+
+        assertEquals(abandoned, result);
+        verify(workoutSessionRepository).abandonSession(10L, false, null);
+        verify(workoutSessionRepository, never()).findById(anyLong());
+    }
+
+    @Test
+    void abandonSession_missingSession_throwsResourceNotFound() {
+        when(workoutSessionRepository.abandonSession(999L, false, null)).thenReturn(Optional.empty());
+        when(workoutSessionRepository.findById(999L)).thenReturn(Optional.empty());
+
+        assertThrows(ResourceNotFoundException.class, () -> workoutSessionService.abandonSession(999L, null));
+        verify(workoutSessionRepository).findById(999L);
+    }
+
+    @Test
+    void abandonSession_alreadyCompleted_throwsInvalidSessionState() {
+        WorkoutSession completed = new WorkoutSession(
+                10L, 1L, SessionStatus.COMPLETED, START_TIME, COMPLETE_TIME, null
+        );
+        when(workoutSessionRepository.abandonSession(10L, false, null)).thenReturn(Optional.empty());
+        when(workoutSessionRepository.findById(10L)).thenReturn(Optional.of(completed));
+
+        assertThrows(InvalidSessionStateException.class, () -> workoutSessionService.abandonSession(10L, null));
+        verify(workoutSessionRepository).findById(10L);
+    }
+
+    @Test
+    void abandonSession_alreadyAbandoned_throwsInvalidSessionState() {
+        WorkoutSession alreadyAbandoned = new WorkoutSession(
+                10L, 1L, SessionStatus.ABANDONED, START_TIME, COMPLETE_TIME, "Accidental start"
+        );
+        when(workoutSessionRepository.abandonSession(10L, false, null)).thenReturn(Optional.empty());
+        when(workoutSessionRepository.findById(10L)).thenReturn(Optional.of(alreadyAbandoned));
+
+        assertThrows(InvalidSessionStateException.class, () -> workoutSessionService.abandonSession(10L, null));
+        verify(workoutSessionRepository).findById(10L);
     }
 
     private WorkoutSession activeSession(Long id, Long workoutDayId) {

@@ -49,4 +49,13 @@ public class WorkoutSessionController {
         SessionSummary sessionSummary = workoutSessionService.completeSession(sessionId, request);
         return ResponseEntity.ok().body(SessionSummaryResponse.from(sessionSummary));
     }
+
+    @PatchMapping("/{sessionId}/abandon")
+    public ResponseEntity<SessionResponse> abandonSession(
+            @PathVariable Long sessionId,
+            @RequestBody(required = false) AbandonSessionRequest request
+    ) {
+        WorkoutSession abandoned = workoutSessionService.abandonSession(sessionId, request);
+        return ResponseEntity.ok(SessionResponse.from(abandoned));
+    }
 }

@@ -55,6 +55,22 @@ public class WorkoutSessionRepository {
                 .optional();
     }
 
+    public Optional<WorkoutSession> abandonSession(Long id, boolean updateNotes, String notes)
+    {
+        String sql = """
+                UPDATE workout_sessions set status = 'ABANDONED', completed_at = now(), notes = CASE WHEN :updateNotes THEN :notes ELSE notes END
+                WHERE id = :id
+                AND status = 'IN_PROGRESS'
+                RETURNING id, workout_day_id, status, started_at, completed_at, notes
+                """;
+        return jdbcClient.sql(sql)
+                .param("updateNotes", updateNotes)
+                .param("notes", notes)
+                .param("id", id)
+                .query(WorkoutSession.class)
+                .optional();
+    }
+
     public Optional<WorkoutSession> findActiveSession()
     {
         String sql = """

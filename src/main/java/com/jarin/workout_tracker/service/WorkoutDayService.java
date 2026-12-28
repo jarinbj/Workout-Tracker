@@ -1,10 +1,12 @@
 package com.jarin.workout_tracker.service;
 
 import com.jarin.workout_tracker.domain.*;
+import com.jarin.workout_tracker.exception.DuplicateResourceException;
 import com.jarin.workout_tracker.exception.ResourceNotFoundException;
 import com.jarin.workout_tracker.repository.ExerciseRepository;
 import com.jarin.workout_tracker.repository.ExerciseSetRepository;
 import com.jarin.workout_tracker.repository.WorkoutDayRepository;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,6 +30,17 @@ public class WorkoutDayService {
 
     public List<WorkoutDay> getActiveWorkoutDays() {
         return workoutDayRepository.findAllActive();
+    }
+
+    public WorkoutDay createWorkoutDay(String name, int rotationOrder) {
+        String trimmedName = name.trim();
+        try {
+            return workoutDayRepository.createWorkoutDay(trimmedName, rotationOrder);
+        } catch (DuplicateKeyException e) {
+            throw new DuplicateResourceException(
+                    "Workout day '" + trimmedName + "' or rotation order " + rotationOrder + " already exists."
+            );
+        }
     }
 
     @Transactional(readOnly = true)

@@ -6,6 +6,7 @@ import com.jarin.workout_tracker.domain.ExerciseLastSession;
 import com.jarin.workout_tracker.domain.LastCompletedExerciseSet;
 import com.jarin.workout_tracker.domain.WorkoutDay;
 import com.jarin.workout_tracker.domain.WorkoutDayLastSession;
+import com.jarin.workout_tracker.exception.DuplicateResourceException;
 import com.jarin.workout_tracker.exception.ResourceNotFoundException;
 import com.jarin.workout_tracker.repository.ExerciseRepository;
 import com.jarin.workout_tracker.repository.ExerciseSetRepository;
@@ -15,6 +16,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DuplicateKeyException;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -95,5 +97,26 @@ class WorkoutDayServiceTest {
 
         assertThrows(ResourceNotFoundException.class, () -> workoutDayService.getLastSessionForWorkoutDay(99L));
         verifyNoInteractions(exerciseRepository, exerciseSetRepository);
+    }
+
+    @Test
+    void createWorkoutDay_trimsNameAndReturnsCreatedDay() {
+        WorkoutDay expected = new WorkoutDay(6L, "Arms & Abs", 6, true);
+        when(workoutDayRepository.createWorkoutDay("Arms & Abs", 6)).thenReturn(expected);
+
+        WorkoutDay actual = workoutDayService.createWorkoutDay("   Arms & Abs   ", 6);
+
+        assertEquals(expected, actual);
+        verify(workoutDayRepository).createWorkoutDay("Arms & Abs", 6);
+    }
+
+    @Test
+    void createWorkoutDay_duplicateKey_throwsDuplicateResource() {
+        when(workoutDayRepository.createWorkoutDay("Chest & Triceps", 1))
+                .thenThrow(new DuplicateKeyException("workout_days_name_key"));
+
+        assertThrows(DuplicateResourceException.class,
+                () -> workoutDayService.createWorkoutDay("  Chest & Triceps  ", 1));
+        verify(workoutDayRepository).createWorkoutDay("Chest & Triceps", 1);
     }
 }

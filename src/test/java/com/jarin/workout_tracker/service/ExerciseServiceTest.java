@@ -57,6 +57,21 @@ class ExerciseServiceTest {
     }
 
     @Test
+    void createExercise_blankDefaultNotes_normalizesToNull() {
+        when(workoutDayRepository.existsActiveById(1L)).thenReturn(true);
+        Exercise expected = new Exercise(11L, 1L, "Bench Press", "Chest", EquipmentType.BARBELL, null, true);
+
+        when(exerciseRepository.createExercise(1L, "Bench Press", "Chest", EquipmentType.BARBELL, null))
+                .thenReturn(expected);
+
+        Exercise actual = exerciseService.createExercise(1L, "  Bench Press  ", " Chest ", EquipmentType.BARBELL, "    ");
+
+        assertEquals(expected, actual);
+        assertNull(actual.defaultNotes());
+        verify(exerciseRepository).createExercise(1L, "Bench Press", "Chest", EquipmentType.BARBELL, null);
+    }
+
+    @Test
     void missingOrInactiveWorkoutDay() {
         when(workoutDayRepository.existsActiveById(1L)).thenReturn(false);
 

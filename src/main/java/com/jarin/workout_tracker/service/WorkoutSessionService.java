@@ -1,5 +1,6 @@
 package com.jarin.workout_tracker.service;
 
+import com.jarin.workout_tracker.api.v1.dto.AbandonSessionRequest;
 import com.jarin.workout_tracker.api.v1.dto.CompleteSessionRequest;
 import com.jarin.workout_tracker.api.v1.dto.LogSetRequest;
 import com.jarin.workout_tracker.api.v1.dto.StartSessionRequest;
@@ -109,6 +110,27 @@ public class WorkoutSessionService {
         return new SessionSummary(session.id(),session.workoutDayId(),session.status(),session.startedAt(),session.completedAt()
                 ,session.notes(),seconds,formatSeconds(seconds), sessionStats.totalSets(), sessionStats.totalVolume());
 
+    }
+
+    @Transactional
+    public WorkoutSession abandonSession(Long sessionId, AbandonSessionRequest request)
+    {
+        String notes = null;
+        boolean updateNotes = false;
+        if (request != null) {
+            updateNotes = true;
+            notes = normalizeNotes(request.notes());
+        }
+
+        Optional<WorkoutSession> optionalSession = workoutSessionRepository.abandonSession(sessionId, updateNotes, notes);
+
+        if (optionalSession.isEmpty()) {
+            workoutSessionRepository.findById(sessionId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Session not found for workout session id: " + sessionId));
+            throw new InvalidSessionStateException("Session is not in progress. Cannot abandon session: " + sessionId);
+        }
+
+        return optionalSession.get();
     }
 
     private void requireActiveSession(Long sessionId) {
