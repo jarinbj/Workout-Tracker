@@ -1,12 +1,15 @@
 package com.jarin.workout_tracker.api.v1;
 
 import com.jarin.workout_tracker.api.v1.dto.CreateExerciseRequest;
+import com.jarin.workout_tracker.api.v1.dto.ExerciseHistoryResponse;
 import com.jarin.workout_tracker.api.v1.dto.ExerciseResponse;
 import com.jarin.workout_tracker.domain.Exercise;
 import com.jarin.workout_tracker.service.ExerciseService;
 
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -34,5 +37,10 @@ public class ExerciseController {
         URI location = ServletUriComponentsBuilder.fromCurrentRequest().path("/{id}").buildAndExpand(exercise.id()).toUri();
 
         return ResponseEntity.created(location).body(ExerciseResponse.from(exercise));
+    }
+
+    @GetMapping("/{id}/history")
+    public ExerciseHistoryResponse getExerciseHistory(@PathVariable Long id) {
+        return ExerciseHistoryResponse.from(exerciseService.getExerciseHistory(id));
     }
 }
