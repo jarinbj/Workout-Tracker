@@ -18,6 +18,6 @@
 - **ADR-07 (Cross-day exercise history):** All history, PR (Epley e1RM), and last-session queries MUST scope strictly by `exercise_id` across `COMPLETED` sessions—never filter by `workout_sessions.workout_day_id`.
 
 ## Commands & Git/GitHub Rules
-- Local tests (PowerShell): `.\mvnw.cmd test "-Dspring.profiles.active=local"`
+- Local tests (PowerShell): `.\mvnw.cmd test` (DB-free; no `-Dspring.profiles.active=local` required)
 - Never pre-assign guessed GitHub issue numbers (`#N`) to uncreated tickets; label them `Queued (Not Yet in GitHub)` until `gh issue create` returns the real number.
 - Never run `git push`, `gh pr merge`, or commit secrets/`.env` files without explicit approval.
