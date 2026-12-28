@@ -9,6 +9,7 @@ target/
 *.iml
 .vscode/
 .agents/
+.github/
 
 # Documentation & local-only helpers
 docs/
