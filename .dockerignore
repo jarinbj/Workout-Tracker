@@ -1,0 +1,33 @@
+# Build outputs
+target/
+
+# Version control & IDE metadata
+.git/
+.gitignore
+.gitattributes
+.idea/
+*.iml
+.vscode/
+.agents/
+
+# Documentation & local-only helpers
+docs/
+AGENTS.md
+HELP.md
+README.md
+mvnw.cmd
+
+# Docker files (not needed inside build context)
+Dockerfile
+docker-compose.yml
+.dockerignore
+
+# Secrets & local-only Spring profile / dev seed (ADR-03 defense-in-depth)
+.env
+.env.*
+src/main/resources/application-local.yml
+src/main/resources/db/local/
+
+# Logs
+*.log
+logs/
