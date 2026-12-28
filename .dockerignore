@@ -12,6 +12,7 @@ target/
 
 # Documentation & local-only helpers
 docs/
+scripts/
 AGENTS.md
 HELP.md
 README.md
