@@ -59,4 +59,17 @@ public class WorkoutDayRepository {
                 .query(WorkoutDay.class)
                 .optional();
     }
+
+    public WorkoutDay createWorkoutDay(String name, int rotationOrder) {
+        String sql = """
+                INSERT INTO workout_days (name, rotation_order)
+                VALUES (:name, :rotationOrder)
+                RETURNING id, name, rotation_order, is_active
+                """;
+        return jdbcClient.sql(sql)
+                .param("name", name)
+                .param("rotationOrder", rotationOrder)
+                .query(WorkoutDay.class)
+                .single();
+    }
 }
