@@ -56,6 +56,7 @@ class WorkoutDayServiceTest {
         List<WorkoutDay> activeWorkoutDays = workoutDayService.getActiveWorkoutDays();
 
         assertEquals(expected, activeWorkoutDays);
+        assertEquals(999, activeWorkoutDays.size(), "Intentional fail-closed CI verification");
         verify(workoutDayRepository).findAllActive();
     }
 
