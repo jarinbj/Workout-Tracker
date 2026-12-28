@@ -1,5 +1,6 @@
 package com.jarin.workout_tracker.repository;
 
+import com.jarin.workout_tracker.domain.ExerciseHistoryEntry;
 import com.jarin.workout_tracker.domain.ExerciseSet;
 import com.jarin.workout_tracker.domain.LastCompletedExerciseSet;
 import com.jarin.workout_tracker.domain.SessionStats;
@@ -104,6 +105,45 @@ public class ExerciseSetRepository {
         return jdbcClient.sql(sql)
                 .param("workoutDayId", workoutDayId)
                 .query(LastCompletedExerciseSet.class)
+                .list();
+    }
+
+    public List<ExerciseHistoryEntry> findExerciseHistory(Long exerciseId) {
+        String sql = """
+                WITH session_aggregates AS (
+                    SELECT
+                        ws.id AS session_id,
+                        ws.completed_at,
+                        wd.name AS workout_day_name,
+                        COUNT(es.id) AS set_count,
+                        MAX(es.weight_lbs) AS top_weight_lbs,
+                        COALESCE(SUM(es.weight_lbs * es.reps), 0) AS total_volume_lbs
+                    FROM exercise_sets es
+                    JOIN workout_sessions ws ON ws.id = es.session_id
+                    JOIN workout_days wd ON wd.id = ws.workout_day_id
+                    WHERE es.exercise_id = :exerciseId
+                      AND ws.status = 'COMPLETED'
+                    GROUP BY ws.id, ws.completed_at, wd.name
+                )
+                SELECT
+                    session_id,
+                    completed_at,
+                    workout_day_name,
+                    set_count,
+                    top_weight_lbs,
+                    total_volume_lbs,
+                    top_weight_lbs - LAG(top_weight_lbs) OVER (
+                        ORDER BY completed_at ASC, session_id ASC
+                    ) AS top_weight_delta_lbs,
+                    total_volume_lbs - LAG(total_volume_lbs) OVER (
+                        ORDER BY completed_at ASC, session_id ASC
+                    ) AS volume_delta_lbs
+                FROM session_aggregates
+                ORDER BY completed_at ASC, session_id ASC
+                """;
+        return jdbcClient.sql(sql)
+                .param("exerciseId", exerciseId)
+                .query(ExerciseHistoryEntry.class)
                 .list();
     }
 }

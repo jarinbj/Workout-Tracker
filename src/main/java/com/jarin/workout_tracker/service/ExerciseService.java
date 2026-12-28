@@ -2,22 +2,34 @@ package com.jarin.workout_tracker.service;
 
 import com.jarin.workout_tracker.domain.EquipmentType;
 import com.jarin.workout_tracker.domain.Exercise;
+import com.jarin.workout_tracker.domain.ExerciseHistory;
+import com.jarin.workout_tracker.domain.ExerciseHistoryEntry;
 import com.jarin.workout_tracker.exception.DuplicateResourceException;
 import com.jarin.workout_tracker.exception.ResourceNotFoundException;
 import com.jarin.workout_tracker.repository.ExerciseRepository;
+import com.jarin.workout_tracker.repository.ExerciseSetRepository;
 import com.jarin.workout_tracker.repository.WorkoutDayRepository;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
 
 @Service
 public class ExerciseService {
 
     private final WorkoutDayRepository workoutDayRepository;
     private final ExerciseRepository exerciseRepository;
+    private final ExerciseSetRepository exerciseSetRepository;
 
-    public ExerciseService(WorkoutDayRepository workoutDayRepository, ExerciseRepository exerciseRepository) {
+    public ExerciseService(
+            WorkoutDayRepository workoutDayRepository,
+            ExerciseRepository exerciseRepository,
+            ExerciseSetRepository exerciseSetRepository
+    ) {
         this.workoutDayRepository = workoutDayRepository;
         this.exerciseRepository = exerciseRepository;
+        this.exerciseSetRepository = exerciseSetRepository;
     }
 
     public Exercise createExercise(            Long workoutDayId,
@@ -52,5 +64,14 @@ public class ExerciseService {
         } catch (DuplicateKeyException e) {
             throw new DuplicateResourceException("Exercise " + name + " already exists for workout day id: " + workoutDayId);
         }
+    }
+
+    @Transactional(readOnly = true)
+    public ExerciseHistory getExerciseHistory(Long exerciseId) {
+        Exercise exercise = exerciseRepository.findActiveById(exerciseId)
+                .orElseThrow(() -> new ResourceNotFoundException("Exercise not found for id: " + exerciseId));
+
+        List<ExerciseHistoryEntry> entries = exerciseSetRepository.findExerciseHistory(exerciseId);
+        return new ExerciseHistory(exercise, entries);
     }
 }
