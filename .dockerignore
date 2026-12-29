@@ -3,6 +3,7 @@ target/
 frontend/node_modules/
 frontend/dist/
 frontend/.vite/
+frontend/*.tsbuildinfo
 
 # Version control & IDE metadata
 .git/
@@ -30,6 +31,8 @@ docker-compose.yml
 # Secrets & local-only Spring profile / dev seed (ADR-03 defense-in-depth)
 .env
 .env.*
+**/.env
+**/.env.*
 src/main/resources/application-local.yml
 src/main/resources/db/local/
 
