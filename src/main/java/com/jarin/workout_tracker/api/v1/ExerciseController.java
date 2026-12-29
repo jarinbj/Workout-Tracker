@@ -1,6 +1,7 @@
 package com.jarin.workout_tracker.api.v1;
 
 import com.jarin.workout_tracker.api.v1.dto.CreateExerciseRequest;
+import com.jarin.workout_tracker.api.v1.dto.ExerciseCatalogItemResponse;
 import com.jarin.workout_tracker.api.v1.dto.ExerciseHistoryResponse;
 import com.jarin.workout_tracker.api.v1.dto.ExerciseResponse;
 import com.jarin.workout_tracker.domain.Exercise;
@@ -17,6 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import java.net.URI;
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/exercises")
@@ -26,6 +28,13 @@ public class ExerciseController {
 
     public ExerciseController(ExerciseService exerciseService) {
         this.exerciseService = exerciseService;
+    }
+
+    @GetMapping
+    public List<ExerciseCatalogItemResponse> listActiveExercises() {
+        return exerciseService.listActiveExercises().stream()
+                .map(ExerciseCatalogItemResponse::from)
+                .toList();
     }
 
     @PostMapping

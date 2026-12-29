@@ -167,7 +167,7 @@ All endpoints live under `/api/v1`, validate payloads with Bean Validation (`@Va
 ## **Later / Nice-to-Have Ideas (Post-Core)**
 
 - [ ] Add a minimal `X-API-Key` Spring filter if you ever expose the API beyond Tailscale.  
-- [ ] Add Testcontainers integration tests (`@Testcontainers` \+ real PostgreSQL container) to verify Flyway migrations and window-function SQL queries directly in CI.  
+- [ ] Add Testcontainers integration tests (`@Testcontainers` \+ real PostgreSQL container) to verify Flyway migrations, window-function SQL queries, and multi-threaded concurrency/race-condition guarantees (e.g., `idx_one_active_session` concurrent starts and `SELECT ... FOR UPDATE` session-row serialization between `PATCH /complete` and `DELETE /sets/{setId}` / `POST /sets`) directly in CI.  
 - [ ] Add optional daily nutrition/calorie summary logging as a separate `daily_nutrition_logs` table with rolling 7-day average SQL queries.
 
 # **6\. Sprint Log & Issue Backlog**
@@ -269,6 +269,7 @@ All endpoints live under `/api/v1`, validate payloads with Bean Validation (`@Va
 * 2-user household support (future Flyway migration): add a lightweight `users` table with static per-user `X-API-Key` header auth over Tailscale, backfill `user_id` (defaulting existing records to user 1\) on user-scoped tables so each user has independent rotations, PRs, and machine `default_notes`, and rebuild `idx_one_active_session` on `(user_id, status)` so both users can log concurrent active sessions without hitting a 409 Conflict.  
 * Extend `GET /api/v1/stats/weekly-volume` with an optional flexible date range (e.g., custom `days` window beyond 7 days or a multi-week `DATE_TRUNC('week', completed_at)` time-series endpoint) for longer-term volume trends and future frontend/dashboard charts.  
 * Frontend enhancements deferred past Milestone 4: offline-first IndexedDB write queue, interactive multi-week progression chart libraries, and custom UI themes.  
+* Testcontainers PostgreSQL integration & concurrency tests: add `@Testcontainers` tests running real PostgreSQL 19 to verify Flyway migrations, SQL queries, and multi-threaded race-condition behavior (concurrent `POST /sessions` against `idx_one_active_session`, concurrent `PATCH /complete` vs. `DELETE /sets/{setId}` `SELECT ... FOR UPDATE` row locking, and extending `findByIdForUpdate` to `POST /sessions/{sessionId}/sets` for matching session-row serialization).  
 
 ## **Sprint Workflow Protocol (Git-Native Antigravity Workflow)**
 

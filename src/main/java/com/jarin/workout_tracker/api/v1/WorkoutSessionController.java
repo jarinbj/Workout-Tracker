@@ -2,6 +2,7 @@ package com.jarin.workout_tracker.api.v1;
 
 import com.jarin.workout_tracker.api.v1.dto.*;
 import com.jarin.workout_tracker.domain.LoggedSetResult;
+import com.jarin.workout_tracker.domain.SessionDetail;
 import com.jarin.workout_tracker.domain.SessionSummary;
 import com.jarin.workout_tracker.domain.WorkoutSession;
 import com.jarin.workout_tracker.service.WorkoutSessionService;
@@ -22,6 +23,12 @@ public class WorkoutSessionController {
         this.workoutSessionService = workoutSessionService;
     }
 
+    @GetMapping("/{sessionId}")
+    public SessionDetailResponse getSessionDetail(@PathVariable Long sessionId) {
+        SessionDetail detail = workoutSessionService.getSessionDetail(sessionId);
+        return SessionDetailResponse.from(detail);
+    }
+
     @PostMapping
     public ResponseEntity<SessionResponse> startSession(
             @Valid @RequestBody StartSessionRequest request
@@ -39,6 +46,15 @@ public class WorkoutSessionController {
         LoggedSetResult loggedSetResult = workoutSessionService.logSet(sessionId, request);
         URI location = ServletUriComponentsBuilder.fromCurrentRequest().path("/{setId}").buildAndExpand(loggedSetResult.set().id()).toUri();
         return ResponseEntity.created(location).body(ExerciseSetResponse.from(loggedSetResult));
+    }
+
+    @DeleteMapping("/{sessionId}/sets/{setId}")
+    public ResponseEntity<Void> deleteSet(
+            @PathVariable Long sessionId,
+            @PathVariable Long setId
+    ) {
+        workoutSessionService.deleteSet(sessionId, setId);
+        return ResponseEntity.noContent().build();
     }
 
     @PatchMapping("/{sessionId}/complete")

@@ -2,6 +2,7 @@ package com.jarin.workout_tracker.api.v1;
 
 import com.jarin.workout_tracker.domain.EquipmentType;
 import com.jarin.workout_tracker.domain.Exercise;
+import com.jarin.workout_tracker.domain.ExerciseCatalogItem;
 import com.jarin.workout_tracker.domain.ExerciseHistory;
 import com.jarin.workout_tracker.domain.ExerciseHistoryEntry;
 import com.jarin.workout_tracker.exception.GlobalExceptionHandler;
@@ -34,6 +35,43 @@ class ExerciseControllerTest {
 
     @MockitoBean
     private ExerciseService exerciseService;
+
+    @Test
+    void listActiveExercises_returnsOkWithOrderedCatalog() throws Exception {
+        when(exerciseService.listActiveExercises()).thenReturn(List.of(
+                new ExerciseCatalogItem(1L, 1L, "Chest & Triceps", "Chest Press Machine", "Chest", EquipmentType.MACHINE, "Seat 4", true),
+                new ExerciseCatalogItem(7L, 2L, "Back & Biceps", "Lat Pulldown", "Back", EquipmentType.MACHINE, null, true)
+        ));
+
+        mockMvc.perform(get("/api/v1/exercises"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].id").value(1))
+                .andExpect(jsonPath("$[0].workoutDayId").value(1))
+                .andExpect(jsonPath("$[0].workoutDayName").value("Chest & Triceps"))
+                .andExpect(jsonPath("$[0].name").value("Chest Press Machine"))
+                .andExpect(jsonPath("$[0].muscleGroup").value("Chest"))
+                .andExpect(jsonPath("$[0].equipmentType").value("MACHINE"))
+                .andExpect(jsonPath("$[0].defaultNotes").value("Seat 4"))
+                .andExpect(jsonPath("$[0].isActive").value(true))
+                .andExpect(jsonPath("$[1].id").value(7))
+                .andExpect(jsonPath("$[1].workoutDayName").value("Back & Biceps"))
+                .andExpect(jsonPath("$[1].defaultNotes").isEmpty());
+
+        verify(exerciseService).listActiveExercises();
+    }
+
+    @Test
+    void listActiveExercises_returnsOkWithEmptyArrayWhenCatalogEmpty() throws Exception {
+        when(exerciseService.listActiveExercises()).thenReturn(List.of());
+
+        mockMvc.perform(get("/api/v1/exercises"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray())
+                .andExpect(jsonPath("$.length()").value(0));
+
+        verify(exerciseService).listActiveExercises();
+    }
 
     @Test
     void getExerciseHistory_returnsOkWithExerciseMetadataAndHistory() throws Exception {

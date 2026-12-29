@@ -19,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 
 @Service
@@ -131,6 +132,30 @@ public class WorkoutSessionService {
         }
 
         return optionalSession.get();
+    }
+
+    @Transactional(readOnly = true)
+    public SessionDetail getSessionDetail(Long sessionId) {
+        SessionHeader header = workoutSessionRepository.findByIdWithWorkoutDay(sessionId)
+                .orElseThrow(() -> new ResourceNotFoundException("Session not found for workout session id: " + sessionId));
+
+        List<SessionSetDetail> sets = exerciseSetRepository.findSetsBySessionId(sessionId);
+        return SessionDetail.from(header, sets);
+    }
+
+    @Transactional
+    public void deleteSet(Long sessionId, Long setId) {
+        WorkoutSession session = workoutSessionRepository.findByIdForUpdate(sessionId)
+                .orElseThrow(() -> new ResourceNotFoundException("Session not found for workout session id: " + sessionId));
+
+        if (!SessionStatus.IN_PROGRESS.equals(session.status())) {
+            throw new InvalidSessionStateException("Session is not in progress. Cannot delete set from session: " + sessionId);
+        }
+
+        int deletedRows = exerciseSetRepository.deleteByIdAndSessionId(sessionId, setId);
+        if (deletedRows == 0) {
+            throw new ResourceNotFoundException("Set not found for id: " + setId + " in session: " + sessionId);
+        }
     }
 
     private void requireActiveSession(Long sessionId) {

@@ -1,5 +1,6 @@
 package com.jarin.workout_tracker.repository;
 
+import com.jarin.workout_tracker.domain.SessionHeader;
 import com.jarin.workout_tracker.domain.WorkoutSession;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -36,6 +37,40 @@ public class WorkoutSessionRepository {
         return jdbcClient.sql(sql)
                 .param("id", id)
                 .query(WorkoutSession.class)
+                .optional();
+    }
+
+    public Optional<WorkoutSession> findByIdForUpdate(Long id)
+    {
+        String sql = """
+                SELECT id, workout_day_id, status, started_at, completed_at, notes
+                FROM workout_sessions
+                WHERE id = :id
+                FOR UPDATE
+                """;
+        return jdbcClient.sql(sql)
+                .param("id", id)
+                .query(WorkoutSession.class)
+                .optional();
+    }
+
+    public Optional<SessionHeader> findByIdWithWorkoutDay(Long id)
+    {
+        String sql = """
+                SELECT ws.id,
+                       ws.workout_day_id,
+                       wd.name AS workout_day_name,
+                       ws.status,
+                       ws.started_at,
+                       ws.completed_at,
+                       ws.notes
+                FROM workout_sessions ws
+                JOIN workout_days wd ON wd.id = ws.workout_day_id
+                WHERE ws.id = :id
+                """;
+        return jdbcClient.sql(sql)
+                .param("id", id)
+                .query(SessionHeader.class)
                 .optional();
     }
 

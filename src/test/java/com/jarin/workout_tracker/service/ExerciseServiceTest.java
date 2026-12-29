@@ -2,6 +2,7 @@ package com.jarin.workout_tracker.service;
 
 import com.jarin.workout_tracker.domain.EquipmentType;
 import com.jarin.workout_tracker.domain.Exercise;
+import com.jarin.workout_tracker.domain.ExerciseCatalogItem;
 import com.jarin.workout_tracker.domain.ExerciseHistory;
 import com.jarin.workout_tracker.domain.ExerciseHistoryEntry;
 import com.jarin.workout_tracker.exception.DuplicateResourceException;
@@ -158,5 +159,29 @@ class ExerciseServiceTest {
 
         verify(exerciseRepository).findActiveById(999L);
         verifyNoInteractions(exerciseSetRepository);
+    }
+
+    @Test
+    void listActiveExercises_returnsOrderedCatalogItems() {
+        List<ExerciseCatalogItem> expected = List.of(
+                new ExerciseCatalogItem(1L, 1L, "Chest & Triceps", "Chest Press Machine", "Chest", EquipmentType.MACHINE, "Seat 4", true),
+                new ExerciseCatalogItem(7L, 2L, "Back & Biceps", "Lat Pulldown", "Back", EquipmentType.MACHINE, null, true)
+        );
+        when(exerciseRepository.findAllActiveWithWorkoutDay()).thenReturn(expected);
+
+        List<ExerciseCatalogItem> actual = exerciseService.listActiveExercises();
+
+        assertEquals(expected, actual);
+        verify(exerciseRepository).findAllActiveWithWorkoutDay();
+    }
+
+    @Test
+    void listActiveExercises_returnsEmptyListWhenNoActiveExercisesExist() {
+        when(exerciseRepository.findAllActiveWithWorkoutDay()).thenReturn(List.of());
+
+        List<ExerciseCatalogItem> actual = exerciseService.listActiveExercises();
+
+        assertTrue(actual.isEmpty());
+        verify(exerciseRepository).findAllActiveWithWorkoutDay();
     }
 }

@@ -3,6 +3,7 @@ package com.jarin.workout_tracker.repository;
 import com.jarin.workout_tracker.domain.ExerciseHistoryEntry;
 import com.jarin.workout_tracker.domain.ExerciseSet;
 import com.jarin.workout_tracker.domain.LastCompletedExerciseSet;
+import com.jarin.workout_tracker.domain.SessionSetDetail;
 import com.jarin.workout_tracker.domain.SessionStats;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -145,5 +146,40 @@ public class ExerciseSetRepository {
                 .param("exerciseId", exerciseId)
                 .query(ExerciseHistoryEntry.class)
                 .list();
+    }
+
+    public List<SessionSetDetail> findSetsBySessionId(Long sessionId) {
+        String sql = """
+                SELECT es.id,
+                       es.exercise_id,
+                       e.name AS exercise_name,
+                       e.muscle_group,
+                       e.equipment_type,
+                       es.set_number,
+                       es.weight_lbs,
+                       es.reps,
+                       es.duration_seconds,
+                       es.logged_at
+                FROM exercise_sets es
+                JOIN exercises e ON e.id = es.exercise_id
+                WHERE es.session_id = :sessionId
+                ORDER BY es.logged_at ASC, es.id ASC
+                """;
+        return jdbcClient.sql(sql)
+                .param("sessionId", sessionId)
+                .query(SessionSetDetail.class)
+                .list();
+    }
+
+    public int deleteByIdAndSessionId(Long sessionId, Long setId) {
+        String sql = """
+                DELETE FROM exercise_sets
+                WHERE id = :setId
+                  AND session_id = :sessionId
+                """;
+        return jdbcClient.sql(sql)
+                .param("sessionId", sessionId)
+                .param("setId", setId)
+                .update();
     }
 }

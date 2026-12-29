@@ -2,6 +2,7 @@ package com.jarin.workout_tracker.repository;
 
 import com.jarin.workout_tracker.domain.EquipmentType;
 import com.jarin.workout_tracker.domain.Exercise;
+import com.jarin.workout_tracker.domain.ExerciseCatalogItem;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -73,6 +74,27 @@ public class ExerciseRepository {
         return jdbcClient.sql(sql)
                 .param("workoutDayId", workoutDayId)
                 .query(Exercise.class)
+                .list();
+    }
+
+    public List<ExerciseCatalogItem> findAllActiveWithWorkoutDay() {
+        String sql = """
+                SELECT e.id,
+                       e.workout_day_id,
+                       wd.name AS workout_day_name,
+                       e.name,
+                       e.muscle_group,
+                       e.equipment_type,
+                       e.default_notes,
+                       e.is_active
+                FROM exercises e
+                JOIN workout_days wd ON wd.id = e.workout_day_id
+                WHERE e.is_active = TRUE
+                  AND wd.is_active = TRUE
+                ORDER BY wd.rotation_order ASC, e.name ASC
+                """;
+        return jdbcClient.sql(sql)
+                .query(ExerciseCatalogItem.class)
                 .list();
     }
 }
