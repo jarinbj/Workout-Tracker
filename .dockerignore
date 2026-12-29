@@ -1,5 +1,8 @@
 # Build outputs
 target/
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
 
 # Version control & IDE metadata
 .git/

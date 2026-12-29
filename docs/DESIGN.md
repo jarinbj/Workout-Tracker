@@ -216,7 +216,7 @@ All endpoints live under `/api/v1`, validate payloads with Bean Validation (`@Va
 * **Issue \#23 — \[Milestone 4 \| frontend\] Add Progress History, Weekly Volume & Quick Catalog Management views** (Est: 1 day)  
   * **Goal:** Complete the daily gym web UI by adding lightweight progression/volume reporting and in-app forms to add new workout days or machines without opening Swagger UI.  
   * **Scope:**  
-    * **Exercise Progression History view:** Exercise selector backed by `GET /api/v1/exercises` displaying chronological sessions from `GET /api/v1/exercises/{id}/history` with top-weight and volume deltas (`topWeightDeltaLbs`, `volumeDeltaLbs`), workout day badge, and null-safe cardio/bodyweight rendering.  
+    * **Exercise Progression History view:** Exercise selector backed by `GET /api/v1/exercises` displaying chronological sessions from `GET /api/v1/exercises/{id}/history` with top-weight and volume deltas (`topWeightDeltaLbs`, `volumeDeltaLbs`), workout day badge, null-safe cardio/bodyweight rendering, and a quick 1-tap History shortcut from exercise cards in Rotation Home / Active Session Logger so multi-session trends are reachable mid-workout.  
     * **Weekly Muscle Volume view:** Mobile-friendly breakdown of `GET /api/v1/stats/weekly-volume` with week navigation (`weekStart` Monday picker) and clean handling of zero-volume muscle groups.  
     * **Quick Catalog Management:** Clean modal/drawer forms for `POST /api/v1/workout-days` and `POST /api/v1/exercises` with client-side + server-side RFC 7807 field validation display (`400`/`409`) and automatic list refresh after creation.  
   * **Edge Cases:** Exercises with zero completed history show a clear empty state; first session in history renders `null` deltas cleanly (no `NaN` or `+null`); duplicate day name/rotation order or duplicate exercise name (`409 Conflict`) displays the backend `ProblemDetail` message inline without clearing user input.  
@@ -254,7 +254,7 @@ All endpoints live under `/api/v1`, validate payloads with Bean Validation (`@Va
 * Optional future Tailscale direct node / sidecar on the Proxmox LXC (deferred until multi-user / Tailscale Node Sharing expansion; also unlocks automatic HTTPS via `tailscale serve` and full Service Worker standalone PWA installation via `vite-plugin-pwa`).  
 * Split "Leg Curl Machine (Seated or Lying)" into two separate exercises once PR tracking begins (60-70 lb resistance difference between machines).  
 * Sync `docs/DESIGN.md` back to this Google Drive Design Doc snapshot/backup at the end of each milestone.  
-* Add `PATCH /api/v1/exercises/{id}` to edit/prune `default_notes` on an exercise anytime to prevent bloat.  
+* Add `PATCH /api/v1/exercises/{id}` and `PATCH /api/v1/workout-days/{id}` (plus matching `/frontend` UI controls) to edit details/`default_notes` and soft-delete/archive (`is_active = false`) exercises or workout days without breaking append-only session history (ADR-01).  
 * Add `PATCH /api/v1/sessions/{id}/notes` to edit session notes mid-workout or retroactively after completion.  
 * Add `PATCH /api/v1/sessions/{id}/sets/{setId}` (and/or session timestamp editing) to fix a logged set or missed cardio duration after the fact.  
 * (Optional) Add an end-of-session PR highlights list on `PATCH /api/v1/sessions/{sessionId}/complete` showing only the single highest peak PR per exercise for that workout.  

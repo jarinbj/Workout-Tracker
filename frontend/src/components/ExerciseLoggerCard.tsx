@@ -1,0 +1,596 @@
+import { useEffect, useState } from 'react';
+import {
+  Check,
+  Loader2,
+  Plus,
+  StickyNote,
+  Trash2,
+  Trophy,
+} from 'lucide-react';
+import type {
+  EquipmentType,
+  LastSessionSetResponse,
+  LogSetRequest,
+  SessionSetDetailResponse,
+} from '../api/types';
+import {
+  formatCompactSet,
+  formatDuration,
+  formatEquipmentLabel,
+  formatRelativeDate,
+  formatWeight,
+} from '../utils/format';
+import type { PrBadgeMeta } from '../utils/prStorage';
+
+export interface LoggerExercise {
+  id: number;
+  name: string;
+  muscleGroup: string;
+  equipmentType: EquipmentType;
+  defaultNotes: string | null;
+  lastPerformedAt: string | null;
+  lastSessionSets: LastSessionSetResponse[];
+  isOffDay: boolean;
+  homeWorkoutDayName?: string;
+}
+
+interface ExerciseLoggerCardProps {
+  exercise: LoggerExercise;
+  loggedSets: SessionSetDetailResponse[];
+  prMetadata: Record<number, PrBadgeMeta>;
+  readOnly: boolean;
+  deletingSetId: number | null;
+  onLogSet: (payload: LogSetRequest) => Promise<boolean>;
+  onDeleteSet: (setId: number) => Promise<void>;
+}
+
+function getInitialValues(
+  equipmentType: EquipmentType,
+  loggedSets: SessionSetDetailResponse[],
+  lastSessionSets: LastSessionSetResponse[],
+) {
+  const source =
+    loggedSets.length > 0
+      ? loggedSets[loggedSets.length - 1]
+      : lastSessionSets.length > 0
+        ? lastSessionSets[0]
+        : null;
+
+  if (equipmentType === 'CARDIO') {
+    const totalSec = source?.durationSeconds ?? 0;
+    const mins = totalSec > 0 ? Math.floor(totalSec / 60) : '';
+    const secs = totalSec > 0 ? totalSec % 60 : '';
+    return {
+      weight: '',
+      reps: '',
+      minutes: mins === '' ? '' : String(mins),
+      seconds: secs === '' ? '' : String(secs),
+    };
+  }
+
+  return {
+    weight:
+      source?.weightLbs !== null && source?.weightLbs !== undefined
+        ? formatWeight(source.weightLbs)
+        : '',
+    reps:
+      source?.reps !== null && source?.reps !== undefined
+        ? String(source.reps)
+        : '',
+    minutes: '',
+    seconds: '',
+  };
+}
+
+export function ExerciseLoggerCard({
+  exercise,
+  loggedSets,
+  prMetadata,
+  readOnly,
+  deletingSetId,
+  onLogSet,
+  onDeleteSet,
+}: ExerciseLoggerCardProps) {
+  const initial = getInitialValues(
+    exercise.equipmentType,
+    loggedSets,
+    exercise.lastSessionSets,
+  );
+
+  const [weight, setWeight] = useState(initial.weight);
+  const [reps, setReps] = useState(initial.reps);
+  const [minutes, setMinutes] = useState(initial.minutes);
+  const [seconds, setSeconds] = useState(initial.seconds);
+  const [hasEdited, setHasEdited] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [validationError, setValidationError] = useState<string | null>(null);
+
+  // Sync pre-filled inputs from latest logged set or hydrated last-session benchmark
+  // as long as the user hasn't typed custom edits yet
+  const latestSetId =
+    loggedSets.length > 0 ? loggedSets[loggedSets.length - 1].id : null;
+  const benchmarkCount = exercise.lastSessionSets.length;
+
+  useEffect(() => {
+    if (hasEdited) {
+      return;
+    }
+    const next = getInitialValues(
+      exercise.equipmentType,
+      loggedSets,
+      exercise.lastSessionSets,
+    );
+    setWeight(next.weight);
+    setReps(next.reps);
+    setMinutes(next.minutes);
+    setSeconds(next.seconds);
+  }, [
+    exercise.equipmentType,
+    latestSetId,
+    benchmarkCount,
+    hasEdited,
+    loggedSets,
+    exercise.lastSessionSets,
+  ]);
+
+  function adjustWeight(delta: number) {
+    setHasEdited(true);
+    setValidationError(null);
+    const current = weight.trim() === '' ? 0 : Number(weight);
+    const safeCurrent = Number.isFinite(current) ? current : 0;
+    const next = Math.max(0, Math.round((safeCurrent + delta) * 100) / 100);
+    setWeight(formatWeight(next));
+  }
+
+  function adjustReps(delta: number) {
+    setHasEdited(true);
+    setValidationError(null);
+    const current = reps.trim() === '' ? 0 : Number.parseInt(reps, 10);
+    const safeCurrent = Number.isFinite(current) ? current : 0;
+    const next = Math.max(1, safeCurrent + delta);
+    setReps(String(next));
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (submitting || readOnly) {
+      return;
+    }
+
+    setValidationError(null);
+
+    let payload: LogSetRequest;
+
+    if (exercise.equipmentType === 'CARDIO') {
+      const m = minutes.trim() === '' ? 0 : Number.parseInt(minutes, 10);
+      const s = seconds.trim() === '' ? 0 : Number.parseInt(seconds, 10);
+      if (
+        !Number.isFinite(m) ||
+        !Number.isFinite(s) ||
+        m < 0 ||
+        s < 0 ||
+        s > 59
+      ) {
+        setValidationError('Enter valid minutes and seconds (0–59).');
+        return;
+      }
+      const totalSeconds = m * 60 + s;
+      if (totalSeconds <= 0) {
+        setValidationError('Duration must be greater than 0 seconds.');
+        return;
+      }
+      payload = {
+        exerciseId: exercise.id,
+        weightLbs: null,
+        reps: null,
+        durationSeconds: totalSeconds,
+      };
+    } else if (exercise.equipmentType === 'BODYWEIGHT') {
+      const parsedReps = Number.parseInt(reps, 10);
+      if (!Number.isFinite(parsedReps) || parsedReps <= 0) {
+        setValidationError('Enter reps greater than 0.');
+        return;
+      }
+      let parsedWeight: number | null = null;
+      if (weight.trim() !== '') {
+        const w = Number(weight);
+        if (!Number.isFinite(w) || w < 0) {
+          setValidationError('Added weight must be 0 or greater.');
+          return;
+        }
+        parsedWeight = w;
+      }
+      payload = {
+        exerciseId: exercise.id,
+        weightLbs: parsedWeight,
+        reps: parsedReps,
+        durationSeconds: null,
+      };
+    } else {
+      if (weight.trim() === '') {
+        setValidationError('Enter weight in lbs.');
+        return;
+      }
+      const parsedWeight = Number(weight);
+      const parsedReps = Number.parseInt(reps, 10);
+      if (!Number.isFinite(parsedWeight) || parsedWeight < 0) {
+        setValidationError('Weight must be 0 or greater.');
+        return;
+      }
+      if (!Number.isFinite(parsedReps) || parsedReps <= 0) {
+        setValidationError('Enter reps greater than 0.');
+        return;
+      }
+      payload = {
+        exerciseId: exercise.id,
+        weightLbs: parsedWeight,
+        reps: parsedReps,
+        durationSeconds: null,
+      };
+    }
+
+    setSubmitting(true);
+    try {
+      const ok = await onLogSet(payload);
+      if (ok) {
+        // Allow next set to stay prefilled cleanly from the just-logged set
+        setHasEdited(false);
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  const nextSetDisplayNumber =
+    loggedSets.length > 0
+      ? loggedSets[loggedSets.length - 1].setNumber + 1
+      : 1;
+
+  return (
+    <article className="rounded-2xl border border-slate-800/90 bg-slate-900/80 p-4 shadow-sm">
+      {/* Header */}
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <h3 className="text-base font-bold leading-snug text-white">
+              {exercise.name}
+            </h3>
+            {exercise.isOffDay && (
+              <span className="rounded-md bg-violet-500/20 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-violet-300 ring-1 ring-violet-500/30">
+                Off-Day
+              </span>
+            )}
+          </div>
+          <p className="mt-0.5 text-xs text-slate-400">
+            {exercise.muscleGroup}
+            {exercise.isOffDay && exercise.homeWorkoutDayName
+              ? ` · ${exercise.homeWorkoutDayName}`
+              : ''}
+          </p>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          {loggedSets.length > 0 && (
+            <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/15 px-2 py-0.5 text-xs font-semibold text-emerald-300 ring-1 ring-emerald-500/30">
+              <Check className="h-3 w-3" />
+              {loggedSets.length}
+            </span>
+          )}
+          <span className="rounded-lg border border-slate-700/80 bg-slate-800/80 px-2 py-0.5 text-[11px] font-medium text-slate-300">
+            {formatEquipmentLabel(exercise.equipmentType)}
+          </span>
+        </div>
+      </div>
+
+      {/* Default Machine Notes */}
+      {exercise.defaultNotes && (
+        <div className="mt-2.5 flex items-start gap-1.5 rounded-xl bg-amber-500/10 px-2.5 py-2 text-xs text-amber-200/90 ring-1 ring-amber-500/20">
+          <StickyNote className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
+          <span>{exercise.defaultNotes}</span>
+        </div>
+      )}
+
+      {/* Pinned Last-Session Benchmark */}
+      <div className="mt-3 rounded-xl bg-slate-950/70 px-3 py-2 ring-1 ring-slate-800/80">
+        <div className="flex items-center justify-between text-[11px] text-slate-400">
+          <span className="font-semibold uppercase tracking-wider">
+            Last Session
+          </span>
+          <span>{formatRelativeDate(exercise.lastPerformedAt)}</span>
+        </div>
+        {exercise.lastSessionSets.length > 0 ? (
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            {exercise.lastSessionSets.map((set) => (
+              <span
+                key={set.setNumber}
+                className="rounded-md bg-slate-800/90 px-2 py-0.5 font-mono text-xs text-slate-200 tabular-nums"
+              >
+                {formatCompactSet(set)}
+              </span>
+            ))}
+          </div>
+        ) : (
+          <p className="mt-1 text-xs italic text-slate-500">
+            No previous completed sets
+          </p>
+        )}
+      </div>
+
+      {/* Logged Sets in This Session */}
+      {loggedSets.length > 0 && (
+        <div className="mt-3 space-y-1.5">
+          {loggedSets.map((set) => {
+            const pr = prMetadata[set.id];
+            const isDeleting = deletingSetId === set.id;
+            return (
+              <div
+                key={set.id}
+                className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 ${
+                  pr?.isPersonalRecord
+                    ? 'border-amber-400/50 bg-amber-500/10'
+                    : 'border-slate-800 bg-slate-950/50'
+                }`}
+              >
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <span className="w-11 shrink-0 text-xs font-semibold text-slate-400">
+                    Set {set.setNumber}
+                  </span>
+                  <span className="font-mono text-sm font-bold text-white tabular-nums">
+                    {exercise.equipmentType === 'CARDIO' ||
+                    (set.durationSeconds !== null &&
+                      set.weightLbs === null &&
+                      set.reps === null)
+                      ? formatDuration(set.durationSeconds)
+                      : set.weightLbs !== null && set.weightLbs > 0
+                        ? `${formatWeight(set.weightLbs)} lb × ${set.reps ?? '—'}`
+                        : `BW × ${set.reps ?? '—'}`}
+                  </span>
+
+                  {pr?.isPersonalRecord ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/20 px-2 py-0.5 text-[11px] font-bold text-amber-300 ring-1 ring-amber-400/40">
+                      <Trophy className="h-3 w-3" />
+                      PR
+                      {pr.estimated1Rm !== null
+                        ? ` · e1RM ${formatWeight(pr.estimated1Rm)}`
+                        : ''}
+                    </span>
+                  ) : pr && pr.estimated1Rm !== null ? (
+                    <span className="text-[11px] text-slate-400">
+                      e1RM {formatWeight(pr.estimated1Rm)}
+                    </span>
+                  ) : null}
+                </div>
+
+                {!readOnly && (
+                  <button
+                    type="button"
+                    disabled={isDeleting}
+                    onClick={() => void onDeleteSet(set.id)}
+                    aria-label={`Undo set ${set.setNumber} for ${exercise.name}`}
+                    className="flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-rose-500/15 hover:text-rose-300 active:scale-95 disabled:opacity-50"
+                  >
+                    {isDeleting ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Trash2 className="h-4 w-4" />
+                    )}
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Smart Set Logger Form */}
+      {!readOnly && (
+        <form onSubmit={(e) => void handleSubmit(e)} className="mt-3.5 space-y-2.5">
+          {exercise.equipmentType === 'CARDIO' ? (
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  Minutes
+                </label>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  step={1}
+                  placeholder="20"
+                  value={minutes}
+                  onChange={(e) => {
+                    setHasEdited(true);
+                    setValidationError(null);
+                    setMinutes(e.target.value);
+                  }}
+                  className="min-h-12 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 text-center font-mono text-lg font-bold text-white placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  Seconds
+                </label>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  max={59}
+                  step={1}
+                  placeholder="00"
+                  value={seconds}
+                  onChange={(e) => {
+                    setHasEdited(true);
+                    setValidationError(null);
+                    setSeconds(e.target.value);
+                  }}
+                  className="min-h-12 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 text-center font-mono text-lg font-bold text-white placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none"
+                />
+              </div>
+            </div>
+          ) : exercise.equipmentType === 'BODYWEIGHT' ? (
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  Reps
+                </label>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => adjustReps(-1)}
+                    aria-label="Decrease reps"
+                    className="flex min-h-12 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-700 bg-slate-800 text-base font-bold text-slate-200 active:scale-95"
+                  >
+                    −
+                  </button>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    step={1}
+                    placeholder="10"
+                    value={reps}
+                    onChange={(e) => {
+                      setHasEdited(true);
+                      setValidationError(null);
+                      setReps(e.target.value);
+                    }}
+                    className="min-h-12 min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-950 px-2 text-center font-mono text-lg font-bold text-white placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => adjustReps(1)}
+                    aria-label="Increase reps"
+                    className="flex min-h-12 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-700 bg-slate-800 text-base font-bold text-slate-200 active:scale-95"
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  + Weight (opt)
+                </label>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  min={0}
+                  step="any"
+                  placeholder="BW"
+                  value={weight}
+                  onChange={(e) => {
+                    setHasEdited(true);
+                    setValidationError(null);
+                    setWeight(e.target.value);
+                  }}
+                  className="min-h-12 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 text-center font-mono text-lg font-bold text-white placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none"
+                />
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  Weight (lbs)
+                </label>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => adjustWeight(-5)}
+                    aria-label="Decrease weight by 5 lbs"
+                    className="flex min-h-12 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-700 bg-slate-800 text-xs font-bold text-slate-200 active:scale-95"
+                  >
+                    -5
+                  </button>
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    min={0}
+                    step="any"
+                    placeholder="0"
+                    value={weight}
+                    onChange={(e) => {
+                      setHasEdited(true);
+                      setValidationError(null);
+                      setWeight(e.target.value);
+                    }}
+                    className="min-h-12 min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-950 px-1.5 text-center font-mono text-lg font-bold text-white placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => adjustWeight(5)}
+                    aria-label="Increase weight by 5 lbs"
+                    className="flex min-h-12 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-700 bg-slate-800 text-xs font-bold text-slate-200 active:scale-95"
+                  >
+                    +5
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  Reps
+                </label>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => adjustReps(-1)}
+                    aria-label="Decrease reps"
+                    className="flex min-h-12 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-700 bg-slate-800 text-base font-bold text-slate-200 active:scale-95"
+                  >
+                    −
+                  </button>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    step={1}
+                    placeholder="10"
+                    value={reps}
+                    onChange={(e) => {
+                      setHasEdited(true);
+                      setValidationError(null);
+                      setReps(e.target.value);
+                    }}
+                    className="min-h-12 min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-950 px-1.5 text-center font-mono text-lg font-bold text-white placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => adjustReps(1)}
+                    aria-label="Increase reps"
+                    className="flex min-h-12 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-700 bg-slate-800 text-base font-bold text-slate-200 active:scale-95"
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {validationError && (
+            <p className="text-xs font-medium text-rose-400">
+              {validationError}
+            </p>
+          )}
+
+          <button
+            type="submit"
+            disabled={submitting}
+            className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-emerald-500/95 px-4 text-sm font-bold text-slate-950 transition hover:bg-emerald-400 active:scale-[0.98] disabled:opacity-60"
+          >
+            {submitting ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Logging Set…
+              </>
+            ) : (
+              <>
+                <Plus className="h-4 w-4 stroke-[2.5]" />
+                Log Set {nextSetDisplayNumber}
+              </>
+            )}
+          </button>
+        </form>
+      )}
+    </article>
+  );
+}
