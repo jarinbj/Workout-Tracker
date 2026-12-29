@@ -1,0 +1,164 @@
+import type {
+  AbandonSessionRequest,
+  CompleteSessionRequest,
+  ExerciseCatalogItemResponse,
+  ExerciseSetResponse,
+  LogSetRequest,
+  NextRotationResponse,
+  ProblemDetail,
+  SessionDetailResponse,
+  SessionResponse,
+  SessionSummaryResponse,
+  StartSessionRequest,
+  WorkoutDayLastSessionResponse,
+  WorkoutDayResponse,
+} from './types';
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly title: string;
+  readonly detail: string;
+  readonly errors?: Record<string, string>;
+
+  constructor(
+    status: number,
+    title: string,
+    detail: string,
+    errors?: Record<string, string>,
+  ) {
+    super(detail || title || `Request failed with status ${status}`);
+    this.name = 'ApiError';
+    this.status = status;
+    this.title = title;
+    this.detail = detail;
+    this.errors = errors;
+  }
+}
+
+async function parseError(response: Response): Promise<ApiError> {
+  const contentType = response.headers.get('content-type') ?? '';
+  if (
+    contentType.includes('application/problem+json') ||
+    contentType.includes('application/json')
+  ) {
+    try {
+      const problem = (await response.json()) as ProblemDetail;
+      const status = problem.status ?? response.status;
+      const title = problem.title ?? (response.statusText || 'Request Error');
+      const detail = problem.detail ?? title;
+      return new ApiError(status, title, detail, problem.errors);
+    } catch {
+      // Fallback to generic HTTP error below
+    }
+  }
+
+  return new ApiError(
+    response.status,
+    response.statusText || 'Request Error',
+    `Request failed (${response.status})`,
+  );
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      ...init,
+      headers: {
+        Accept: 'application/json, application/problem+json',
+        ...(init?.body !== undefined
+          ? { 'Content-Type': 'application/json' }
+          : {}),
+        ...init?.headers,
+      },
+    });
+  } catch {
+    throw new ApiError(
+      0,
+      'Network Error',
+      'Unable to reach the workout API. Check your connection and try again.',
+    );
+  }
+
+  if (!response.ok) {
+    throw await parseError(response);
+  }
+
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
+  return (await response.json()) as T;
+}
+
+export const api = {
+  getNextRotation(): Promise<NextRotationResponse> {
+    return request<NextRotationResponse>('/api/v1/rotation/next');
+  },
+
+  getWorkoutDays(): Promise<WorkoutDayResponse[]> {
+    return request<WorkoutDayResponse[]>('/api/v1/workout-days');
+  },
+
+  getWorkoutDayLastSession(
+    workoutDayId: number,
+  ): Promise<WorkoutDayLastSessionResponse> {
+    return request<WorkoutDayLastSessionResponse>(
+      `/api/v1/workout-days/${workoutDayId}/last-session`,
+    );
+  },
+
+  listExercises(): Promise<ExerciseCatalogItemResponse[]> {
+    return request<ExerciseCatalogItemResponse[]>('/api/v1/exercises');
+  },
+
+  startSession(payload: StartSessionRequest): Promise<SessionResponse> {
+    return request<SessionResponse>('/api/v1/sessions', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  getSessionDetail(sessionId: number): Promise<SessionDetailResponse> {
+    return request<SessionDetailResponse>(`/api/v1/sessions/${sessionId}`);
+  },
+
+  logSet(
+    sessionId: number,
+    payload: LogSetRequest,
+  ): Promise<ExerciseSetResponse> {
+    return request<ExerciseSetResponse>(`/api/v1/sessions/${sessionId}/sets`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deleteSet(sessionId: number, setId: number): Promise<void> {
+    return request<void>(`/api/v1/sessions/${sessionId}/sets/${setId}`, {
+      method: 'DELETE',
+    });
+  },
+
+  completeSession(
+    sessionId: number,
+    payload?: CompleteSessionRequest,
+  ): Promise<SessionSummaryResponse> {
+    return request<SessionSummaryResponse>(
+      `/api/v1/sessions/${sessionId}/complete`,
+      {
+        method: 'PATCH',
+        body: payload !== undefined ? JSON.stringify(payload) : undefined,
+      },
+    );
+  },
+
+  abandonSession(
+    sessionId: number,
+    payload?: AbandonSessionRequest,
+  ): Promise<SessionResponse> {
+    return request<SessionResponse>(`/api/v1/sessions/${sessionId}/abandon`, {
+      method: 'PATCH',
+      body: payload !== undefined ? JSON.stringify(payload) : undefined,
+    });
+  },
+};
