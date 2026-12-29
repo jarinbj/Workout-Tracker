@@ -4,8 +4,12 @@ import com.jarin.workout_tracker.api.v1.dto.AbandonSessionRequest;
 import com.jarin.workout_tracker.api.v1.dto.CompleteSessionRequest;
 import com.jarin.workout_tracker.api.v1.dto.LogSetRequest;
 import com.jarin.workout_tracker.api.v1.dto.StartSessionRequest;
+import com.jarin.workout_tracker.domain.EquipmentType;
 import com.jarin.workout_tracker.domain.ExerciseSet;
 import com.jarin.workout_tracker.domain.LoggedSetResult;
+import com.jarin.workout_tracker.domain.SessionDetail;
+import com.jarin.workout_tracker.domain.SessionHeader;
+import com.jarin.workout_tracker.domain.SessionSetDetail;
 import com.jarin.workout_tracker.domain.SessionStats;
 import com.jarin.workout_tracker.domain.SessionStatus;
 import com.jarin.workout_tracker.domain.SessionSummary;
@@ -26,6 +30,7 @@ import org.springframework.dao.DuplicateKeyException;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -414,6 +419,115 @@ class WorkoutSessionServiceTest {
 
         assertThrows(InvalidSessionStateException.class, () -> workoutSessionService.abandonSession(10L, null));
         verify(workoutSessionRepository).findById(10L);
+    }
+
+    // --- getSessionDetail ---
+
+    @Test
+    void getSessionDetail_foundWithSets_returnsHeaderAndSets() {
+        SessionHeader header = new SessionHeader(
+                10L, 1L, "Chest & Triceps", SessionStatus.IN_PROGRESS, START_TIME, null, "Morning lift"
+        );
+        SessionSetDetail set1 = new SessionSetDetail(
+                100L, 1L, "Chest Press Machine", "Chest", EquipmentType.MACHINE,
+                1, new BigDecimal("150.00"), 10, null, START_TIME.plusSeconds(120)
+        );
+        SessionSetDetail crossDaySet = new SessionSetDetail(
+                101L, 24L, "Stair Climber", "Cardio", EquipmentType.CARDIO,
+                1, null, null, 900, START_TIME.plusSeconds(600)
+        );
+
+        when(workoutSessionRepository.findByIdWithWorkoutDay(10L)).thenReturn(Optional.of(header));
+        when(exerciseSetRepository.findSetsBySessionId(10L)).thenReturn(List.of(set1, crossDaySet));
+
+        SessionDetail detail = workoutSessionService.getSessionDetail(10L);
+
+        assertEquals(10L, detail.id());
+        assertEquals("Chest & Triceps", detail.workoutDayName());
+        assertEquals(SessionStatus.IN_PROGRESS, detail.status());
+        assertEquals(2, detail.sets().size());
+        assertEquals("Chest Press Machine", detail.sets().get(0).exerciseName());
+        assertEquals("Stair Climber", detail.sets().get(1).exerciseName());
+        verify(workoutSessionRepository).findByIdWithWorkoutDay(10L);
+        verify(exerciseSetRepository).findSetsBySessionId(10L);
+    }
+
+    @Test
+    void getSessionDetail_foundWithZeroSets_returnsEmptySetsList() {
+        SessionHeader header = new SessionHeader(
+                10L, 1L, "Chest & Triceps", SessionStatus.IN_PROGRESS, START_TIME, null, null
+        );
+
+        when(workoutSessionRepository.findByIdWithWorkoutDay(10L)).thenReturn(Optional.of(header));
+        when(exerciseSetRepository.findSetsBySessionId(10L)).thenReturn(List.of());
+
+        SessionDetail detail = workoutSessionService.getSessionDetail(10L);
+
+        assertEquals(10L, detail.id());
+        assertTrue(detail.sets().isEmpty());
+        verify(exerciseSetRepository).findSetsBySessionId(10L);
+    }
+
+    @Test
+    void getSessionDetail_missingSession_throwsResourceNotFound() {
+        when(workoutSessionRepository.findByIdWithWorkoutDay(999L)).thenReturn(Optional.empty());
+
+        assertThrows(ResourceNotFoundException.class, () -> workoutSessionService.getSessionDetail(999L));
+        verify(exerciseSetRepository, never()).findSetsBySessionId(anyLong());
+    }
+
+    // --- deleteSet ---
+
+    @Test
+    void deleteSet_inProgressSessionAndMatchingSet_locksSessionAndDeletesSet() {
+        WorkoutSession active = activeSession(10L, 1L);
+        when(workoutSessionRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(active));
+        when(exerciseSetRepository.deleteByIdAndSessionId(10L, 100L)).thenReturn(1);
+
+        workoutSessionService.deleteSet(10L, 100L);
+
+        verify(workoutSessionRepository).findByIdForUpdate(10L);
+        verify(exerciseSetRepository).deleteByIdAndSessionId(10L, 100L);
+    }
+
+    @Test
+    void deleteSet_missingSession_throwsResourceNotFound() {
+        when(workoutSessionRepository.findByIdForUpdate(999L)).thenReturn(Optional.empty());
+
+        assertThrows(ResourceNotFoundException.class, () -> workoutSessionService.deleteSet(999L, 100L));
+        verify(exerciseSetRepository, never()).deleteByIdAndSessionId(anyLong(), anyLong());
+    }
+
+    @Test
+    void deleteSet_missingOrWrongSessionSetInActiveSession_throwsResourceNotFound() {
+        WorkoutSession active = activeSession(10L, 1L);
+        when(workoutSessionRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(active));
+        when(exerciseSetRepository.deleteByIdAndSessionId(10L, 555L)).thenReturn(0);
+
+        assertThrows(ResourceNotFoundException.class, () -> workoutSessionService.deleteSet(10L, 555L));
+        verify(exerciseSetRepository).deleteByIdAndSessionId(10L, 555L);
+    }
+
+    @Test
+    void deleteSet_completedSession_throwsInvalidSessionState() {
+        WorkoutSession completed = new WorkoutSession(
+                10L, 1L, SessionStatus.COMPLETED, START_TIME, COMPLETE_TIME, null
+        );
+        when(workoutSessionRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(completed));
+
+        assertThrows(InvalidSessionStateException.class, () -> workoutSessionService.deleteSet(10L, 100L));
+        verify(exerciseSetRepository, never()).deleteByIdAndSessionId(anyLong(), anyLong());
+    }
+
+    @Test
+    void deleteSet_abandonedSession_throwsInvalidSessionState() {
+        WorkoutSession abandoned = new WorkoutSession(
+                10L, 1L, SessionStatus.ABANDONED, START_TIME, COMPLETE_TIME, null
+        );
+        when(workoutSessionRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(abandoned));
+
+        assertThrows(InvalidSessionStateException.class, () -> workoutSessionService.deleteSet(10L, 100L));
+        verify(exerciseSetRepository, never()).deleteByIdAndSessionId(anyLong(), anyLong());
     }
 
     private WorkoutSession activeSession(Long id, Long workoutDayId) {

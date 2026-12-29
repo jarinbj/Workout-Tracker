@@ -2,6 +2,7 @@ package com.jarin.workout_tracker.service;
 
 import com.jarin.workout_tracker.domain.EquipmentType;
 import com.jarin.workout_tracker.domain.Exercise;
+import com.jarin.workout_tracker.domain.ExerciseCatalogItem;
 import com.jarin.workout_tracker.domain.ExerciseHistory;
 import com.jarin.workout_tracker.domain.ExerciseHistoryEntry;
 import com.jarin.workout_tracker.exception.DuplicateResourceException;
@@ -73,5 +74,10 @@ public class ExerciseService {
 
         List<ExerciseHistoryEntry> entries = exerciseSetRepository.findExerciseHistory(exerciseId);
         return new ExerciseHistory(exercise, entries);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ExerciseCatalogItem> listActiveExercises() {
+        return exerciseRepository.findAllActiveWithWorkoutDay();
     }
 }
