@@ -20,4 +20,4 @@
 ## Commands & Git/GitHub Rules
 - Local tests (PowerShell): `.\mvnw.cmd test` (DB-free; no `-Dspring.profiles.active=local` required)
 - Never pre-assign guessed GitHub issue numbers (`#N`) to uncreated tickets; label them `Queued (Not Yet in GitHub)` until `gh issue create` returns the real number.
-- Never run `git push`, `gh pr merge`, or commit secrets/`.env` files without explicit approval.
+- Never run `git push` (except the standing `/close-issue` close-out push of `docs/DESIGN.md` to `main`), `gh pr merge`, or commit secrets/`.env` files without explicit approval.
