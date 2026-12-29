@@ -147,3 +147,60 @@ export interface ExerciseCatalogItemResponse {
   defaultNotes: string | null;
   isActive: boolean;
 }
+
+export interface CreateWorkoutDayRequest {
+  name: string;
+  rotationOrder: number;
+}
+
+export interface CreateExerciseRequest {
+  workoutDayId: number;
+  name: string;
+  muscleGroup: string;
+  equipmentType: EquipmentType;
+  defaultNotes?: string | null;
+}
+
+export interface ExerciseResponse {
+  id: number;
+  workoutDayId: number;
+  name: string;
+  muscleGroup: string;
+  equipmentType: EquipmentType;
+  defaultNotes: string | null;
+  isActive: boolean;
+}
+
+export interface ExerciseHistoryEntryResponse {
+  sessionId: number;
+  completedAt: string;
+  workoutDayName: string;
+  setCount: number;
+  topWeightLbs: number | null;
+  totalVolumeLbs: number;
+  topWeightDeltaLbs: number | null;
+  volumeDeltaLbs: number | null;
+}
+
+export interface ExerciseHistoryResponse {
+  exerciseId: number;
+  name: string;
+  muscleGroup: string;
+  equipmentType: EquipmentType;
+  defaultNotes: string | null;
+  history: ExerciseHistoryEntryResponse[];
+}
+
+export interface MuscleGroupVolumeResponse {
+  muscleGroup: string;
+  totalSets: number;
+  totalVolumeLbs: number;
+}
+
+export interface WeeklyVolumeResponse {
+  weekStart: string;
+  windowStart: string;
+  windowEnd: string;
+  minSets: number;
+  muscleGroups: MuscleGroupVolumeResponse[];
+}

@@ -5,6 +5,7 @@ import {
   Plus,
   StickyNote,
   Trash2,
+  TrendingUp,
   Trophy,
 } from 'lucide-react';
 import type {
@@ -42,6 +43,7 @@ interface ExerciseLoggerCardProps {
   deletingSetId: number | null;
   onLogSet: (payload: LogSetRequest) => Promise<boolean>;
   onDeleteSet: (setId: number) => Promise<void>;
+  onViewHistory?: () => void;
 }
 
 function getInitialValues(
@@ -90,6 +92,7 @@ export function ExerciseLoggerCard({
   deletingSetId,
   onLogSet,
   onDeleteSet,
+  onViewHistory,
 }: ExerciseLoggerCardProps) {
   const initial = getInitialValues(
     exercise.equipmentType,
@@ -275,6 +278,17 @@ export function ExerciseLoggerCard({
               <Check className="h-3 w-3" />
               {loggedSets.length}
             </span>
+          )}
+          {onViewHistory && (
+            <button
+              type="button"
+              onClick={onViewHistory}
+              aria-label={`View progression history for ${exercise.name}`}
+              title="View progression history"
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700/80 bg-slate-800/80 text-slate-300 transition hover:border-emerald-500/50 hover:text-emerald-300 active:scale-95"
+            >
+              <TrendingUp className="h-4 w-4" />
+            </button>
           )}
           <span className="rounded-lg border border-slate-700/80 bg-slate-800/80 px-2 py-0.5 text-[11px] font-medium text-slate-300">
             {formatEquipmentLabel(exercise.equipmentType)}
