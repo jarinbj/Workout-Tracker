@@ -31,10 +31,33 @@ jobs:
       - name: Run Maven unit tests (DB-free)
         run: ./mvnw -B test
 
+  frontend:
+    name: Frontend Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Typecheck and build frontend bundle
+        run: npm run build
+
   docker-build:
     name: Docker Build
     runs-on: ubuntu-latest
-    needs: test
+    needs: [test, frontend]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -53,7 +76,7 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Verify production JAR excludes local-only files (ADR-03)
+      - name: Verify production JAR hygiene (ADR-03) and frontend bundle (ADR-08)
         run: |
           set -euo pipefail
           container_id=$(docker create workout-tracker:ci)
@@ -64,4 +87,12 @@ jobs:
             echo "ERROR: Local-only files leaked into production JAR!"
             exit 1
           fi
-          echo "Verified: production JAR excludes local-only files (ADR-03)."
+          if ! grep -Eq 'BOOT-INF/classes/static/index\.html$' /tmp/jar-contents.txt; then
+            echo "ERROR: Frontend index.html missing from production JAR!"
+            exit 1
+          fi
+          if ! grep -Eq 'BOOT-INF/classes/static/manifest\.webmanifest$' /tmp/jar-contents.txt; then
+            echo "ERROR: Frontend manifest.webmanifest missing from production JAR!"
+            exit 1
+          fi
+          echo "Verified: production JAR excludes local-only files (ADR-03) and includes frontend bundle (ADR-08)."

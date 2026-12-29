@@ -8,8 +8,9 @@ This runbook covers deploying the containerized Workout Progression API and Post
 
 ## Architecture Notes
 
-- **Privacy First (ADR-04):** The LXC receives a static private LAN IP from your router (no router port forwarding to the public internet). Your phone reaches `http://<LXC_LAN_IP>:8080/swagger-ui/index.html` over your existing Tailscale subnet router. PostgreSQL (`db`) remains isolated on the internal `workout-net` Docker bridge with zero host ports exposed.
-- **Clean Production Schema (ADR-03):** The production container runs without the `local` Spring profile, so Flyway applies only `V1__init.sql` and starts with empty catalog tables. You bootstrap your real workout days and exercises through Swagger UI.
+- **Privacy First (ADR-04):** The LXC receives a static private LAN IP from your router (no router port forwarding to the public internet). Your phone reaches the mobile-first Gym Web UI at `http://<LXC_LAN_IP>:8080/` (and Swagger UI at `http://<LXC_LAN_IP>:8080/swagger-ui/index.html`) over your existing Tailscale subnet router. PostgreSQL (`db`) remains isolated on the internal `workout-net` Docker bridge with zero host ports exposed.
+- **Same-Origin Web UI Bundle (ADR-08):** The multi-stage `Dockerfile` builds `/frontend` in a `node:22-alpine` stage and packages `frontend/dist/` directly into Spring Boot static resources (`BOOT-INF/classes/static/`). One container serves both the UI (`/`) and API (`/api/v1/*`) on port `8080` with zero CORS configuration and zero extra containers.
+- **Clean Production Schema (ADR-03):** The production container runs without the `local` Spring profile, so Flyway applies only `V1__init.sql` and starts with empty catalog tables. You bootstrap your real workout days and exercises directly from the Web UI (`+ Day` / `+ Exercise`) or Swagger UI.
 - **LXC vs. VM Trade-Off:** Running Docker inside an **unprivileged Proxmox LXC** requires enabling **Nesting** (`nesting=1`) and **keyctl** (`keyctl=1`). It uses less RAM than a full VM, though major Proxmox kernel/AppArmor upgrades occasionally require checking LXC Docker compatibility.
 
 ---
@@ -25,7 +26,7 @@ Create a new CT in the Proxmox web UI using your existing **Debian** (12/13) or 
 | **Template** | Debian 12/13 or Ubuntu 24.04 | Either works with the steps below |
 | **Root Disk** | `16 GiB` | Room for Docker images, Maven cache, and 14 days of backups |
 | **CPU Cores** | `2` | Speeds up `docker compose build` |
-| **Memory** | `2048 MiB` | Containers cap at `512m` each (`1 GiB` total); extra headroom covers Maven/JDK 25 builds |
+| **Memory** | `2048 MiB` | Containers cap at `512m` each (`1 GiB` total); extra headroom covers Node 22 + Maven/JDK 25 multi-stage builds |
 | **Swap** | `1024 MiB` | Prevents OOM spikes during builds |
 | **Network** | `vmbr0`, IPv4 `DHCP` | Reserve a static DHCP lease (`<LXC_LAN_IP>`) for this LXC's MAC address in your router |
 
@@ -116,29 +117,38 @@ Wait until both `db` and `api` report `(healthy)`, then run local checks from in
 # 1. Health check (expect 200 OK with status UP)
 curl -i http://<LXC_LAN_IP>:8080/api/v1/health
 
-# 2. Confirm clean empty prod catalog (expect [])
+# 2. Confirm Web UI shell and SPA deep-link fallback serve HTML (expect 200 text/html)
+curl -sI http://<LXC_LAN_IP>:8080/
+curl -sI http://<LXC_LAN_IP>:8080/history
+
+# 3. Confirm unknown /api/** still returns RFC 7807 JSON 404 (not index.html)
+curl -i http://<LXC_LAN_IP>:8080/api/v1/does-not-exist
+
+# 4. Confirm clean empty prod catalog (expect [] on a fresh DB)
 curl -s http://<LXC_LAN_IP>:8080/api/v1/workout-days
 
-# 3. Check container memory footprint
+# 5. Check container memory footprint (should stay well under 512m each)
 docker stats --no-stream
 ```
 
 ### Verify Mobile Access Over Tailscale
 
 1. Turn off Wi-Fi on your phone (cellular data only) and enable **Tailscale**.
-2. Open `http://<LXC_LAN_IP>:8080/swagger-ui/index.html` in your mobile browser.
-3. Execute `GET /api/v1/health` -> expect `200 OK` (`UP`).
-4. Confirm the API is **not** reachable when Tailscale is disconnected on cellular.
+2. Open `http://<LXC_LAN_IP>:8080/` in your mobile browser and confirm the dark-themed Gym Web UI loads cleanly.
+3. Navigate to **History** (`/history`) and **Volume** (`/stats`) and trigger a full browser refresh on each to verify SPA deep-link routing works.
+4. Optionally open `http://<LXC_LAN_IP>:8080/swagger-ui/index.html` and confirm API docs remain reachable.
+5. Use your mobile browser's **Add to Home Screen** menu to save a clean shortcut (uses `manifest.webmanifest` and the bundled app icons).
+6. Confirm the app is **not** reachable when Tailscale is disconnected on cellular.
 
 ---
 
 ## 5. Bootstrap Your Real Workout Catalog
 
-Because production intentionally excludes local dev seed data (ADR-03), add your real rotation via Swagger UI (`http://<LXC_LAN_IP>:8080/swagger-ui/index.html`):
+Because production intentionally excludes local dev seed data (ADR-03), add your real rotation right from the Web UI (`http://<LXC_LAN_IP>:8080/`) or Swagger UI (`http://<LXC_LAN_IP>:8080/swagger-ui/index.html`):
 
-1. Create each workout day via `POST /api/v1/workout-days` (`name`, `rotationOrder`).
-2. Add your machines/exercises to each day via `POST /api/v1/exercises`.
-3. Verify `GET /api/v1/rotation/next` returns Day 1 and all assigned exercises cleanly.
+1. Tap **+ Day** in the Web UI (or call `POST /api/v1/workout-days`) to create each workout day (`name`, `rotationOrder`).
+2. Tap **+ Exercise** (or call `POST /api/v1/exercises`) to add your machines/exercises and seat/pin `defaultNotes` to each day.
+3. Verify the **Today** tab (backed by `GET /api/v1/rotation/next`) displays Day 1 and all assigned exercises cleanly.
 
 ---
 
