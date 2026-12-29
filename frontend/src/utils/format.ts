@@ -109,3 +109,118 @@ export function formatVolume(volumeLbs: number): string {
     maximumFractionDigits: 0,
   }).format(volumeLbs);
 }
+
+export const EQUIPMENT_TYPES: readonly EquipmentType[] = [
+  'MACHINE',
+  'DUMBBELL',
+  'BARBELL',
+  'BODYWEIGHT',
+  'CARDIO',
+];
+
+export function formatSessionDate(isoDate: string): string {
+  const timestamp = Date.parse(isoDate);
+  if (Number.isNaN(timestamp)) {
+    return isoDate;
+  }
+  const date = new Date(timestamp);
+  const now = new Date();
+  const sameYear = date.getFullYear() === now.getFullYear();
+  return new Intl.DateTimeFormat(undefined, {
+    month: 'short',
+    day: 'numeric',
+    ...(sameYear ? {} : { year: 'numeric' }),
+  }).format(date);
+}
+
+export function formatWeightDelta(deltaLbs: number | null | undefined): string | null {
+  if (deltaLbs === null || deltaLbs === undefined || !Number.isFinite(deltaLbs)) {
+    return null;
+  }
+  if (deltaLbs === 0) {
+    return '0 lb';
+  }
+  const sign = deltaLbs > 0 ? '+' : '−';
+  return `${sign}${formatWeight(Math.abs(deltaLbs))} lb`;
+}
+
+export function formatVolumeDelta(deltaLbs: number | null | undefined): string | null {
+  if (deltaLbs === null || deltaLbs === undefined || !Number.isFinite(deltaLbs)) {
+    return null;
+  }
+  if (deltaLbs === 0) {
+    return '0 lb';
+  }
+  const sign = deltaLbs > 0 ? '+' : '−';
+  return `${sign}${formatVolume(Math.abs(deltaLbs))} lb`;
+}
+
+export function parseIsoDateUtc(isoDate: string): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
+  if (!match) {
+    return null;
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const d = new Date(Date.UTC(year, month - 1, day));
+  if (
+    d.getUTCFullYear() !== year ||
+    d.getUTCMonth() !== month - 1 ||
+    d.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return d;
+}
+
+export function toIsoDateUtc(date: Date): string {
+  const y = date.getUTCFullYear();
+  const m = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(date.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function shiftIsoDate(isoDate: string, deltaDays: number): string {
+  const parsed = parseIsoDateUtc(isoDate);
+  if (!parsed) {
+    return isoDate;
+  }
+  parsed.setUTCDate(parsed.getUTCDate() + deltaDays);
+  return toIsoDateUtc(parsed);
+}
+
+export function formatWeekRange(weekStartIso: string): string {
+  const start = parseIsoDateUtc(weekStartIso);
+  if (!start) {
+    return weekStartIso;
+  }
+  const end = new Date(start.getTime());
+  end.setUTCDate(end.getUTCDate() + 6);
+
+  const sameMonth =
+    start.getUTCMonth() === end.getUTCMonth() &&
+    start.getUTCFullYear() === end.getUTCFullYear();
+  const sameYear = start.getUTCFullYear() === end.getUTCFullYear();
+
+  const fmtMonthDay = new Intl.DateTimeFormat(undefined, {
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  });
+
+  if (sameMonth) {
+    const startLabel = fmtMonthDay.format(start);
+    return `${startLabel} – ${end.getUTCDate()}, ${end.getUTCFullYear()}`;
+  }
+  if (sameYear) {
+    return `${fmtMonthDay.format(start)} – ${fmtMonthDay.format(end)}, ${end.getUTCFullYear()}`;
+  }
+  const fmtFull = new Intl.DateTimeFormat(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+  return `${fmtFull.format(start)} – ${fmtFull.format(end)}`;
+}

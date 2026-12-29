@@ -269,22 +269,26 @@ export function ActiveSessionPage() {
 
   async function handleOpenOffDayPicker() {
     setPickerOpen(true);
-    if (catalogExercises.length > 0) {
-      return;
+    const shouldShowSpinner = catalogExercises.length === 0;
+    if (shouldShowSpinner) {
+      setCatalogLoading(true);
     }
-    setCatalogLoading(true);
     try {
       const list = await api.listExercises();
       setCatalogExercises(list);
     } catch (err: unknown) {
-      setError(
-        err instanceof Error
-          ? err
-          : new Error('Failed to load exercise catalog.'),
-      );
-      setPickerOpen(false);
+      if (shouldShowSpinner) {
+        setError(
+          err instanceof Error
+            ? err
+            : new Error('Failed to load exercise catalog.'),
+        );
+        setPickerOpen(false);
+      }
     } finally {
-      setCatalogLoading(false);
+      if (shouldShowSpinner) {
+        setCatalogLoading(false);
+      }
     }
   }
 
@@ -605,6 +609,11 @@ export function ActiveSessionPage() {
                     deletingSetId={deletingSetId}
                     onLogSet={(payload) => handleLogSet(exercise, payload)}
                     onDeleteSet={handleDeleteSet}
+                    onViewHistory={() =>
+                      navigate(
+                        `/history?exerciseId=${exercise.id}&fromSession=${session.id}`,
+                      )
+                    }
                   />
                 ))}
               </div>

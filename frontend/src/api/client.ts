@@ -1,7 +1,11 @@
 import type {
   AbandonSessionRequest,
   CompleteSessionRequest,
+  CreateExerciseRequest,
+  CreateWorkoutDayRequest,
   ExerciseCatalogItemResponse,
+  ExerciseHistoryResponse,
+  ExerciseResponse,
   ExerciseSetResponse,
   LogSetRequest,
   NextRotationResponse,
@@ -10,6 +14,7 @@ import type {
   SessionResponse,
   SessionSummaryResponse,
   StartSessionRequest,
+  WeeklyVolumeResponse,
   WorkoutDayLastSessionResponse,
   WorkoutDayResponse,
 } from './types';
@@ -100,6 +105,15 @@ export const api = {
     return request<WorkoutDayResponse[]>('/api/v1/workout-days');
   },
 
+  createWorkoutDay(
+    payload: CreateWorkoutDayRequest,
+  ): Promise<WorkoutDayResponse> {
+    return request<WorkoutDayResponse>('/api/v1/workout-days', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
   getWorkoutDayLastSession(
     workoutDayId: number,
   ): Promise<WorkoutDayLastSessionResponse> {
@@ -110,6 +124,36 @@ export const api = {
 
   listExercises(): Promise<ExerciseCatalogItemResponse[]> {
     return request<ExerciseCatalogItemResponse[]>('/api/v1/exercises');
+  },
+
+  createExercise(payload: CreateExerciseRequest): Promise<ExerciseResponse> {
+    return request<ExerciseResponse>('/api/v1/exercises', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  getExerciseHistory(exerciseId: number): Promise<ExerciseHistoryResponse> {
+    return request<ExerciseHistoryResponse>(
+      `/api/v1/exercises/${exerciseId}/history`,
+    );
+  },
+
+  getWeeklyVolume(params?: {
+    weekStart?: string;
+    minSets?: number;
+  }): Promise<WeeklyVolumeResponse> {
+    const search = new URLSearchParams();
+    if (params?.weekStart) {
+      search.set('weekStart', params.weekStart);
+    }
+    if (params?.minSets !== undefined) {
+      search.set('minSets', String(params.minSets));
+    }
+    const qs = search.toString();
+    return request<WeeklyVolumeResponse>(
+      qs ? `/api/v1/stats/weekly-volume?${qs}` : '/api/v1/stats/weekly-volume',
+    );
   },
 
   startSession(payload: StartSessionRequest): Promise<SessionResponse> {
