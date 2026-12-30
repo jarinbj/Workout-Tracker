@@ -50,6 +50,51 @@ public class ExerciseRepository {
                 .single();
     }
 
+    public Optional<Exercise> findByIdForUpdate(Long id) {
+        String sql = """
+                SELECT id, workout_day_id, name, muscle_group, equipment_type, default_notes, is_active
+                FROM exercises
+                WHERE id = :id
+                FOR UPDATE
+                """;
+        return jdbcClient.sql(sql)
+                .param("id", id)
+                .query(Exercise.class)
+                .optional();
+    }
+
+    public Exercise updateExercise(
+            Long id,
+            Long workoutDayId,
+            String name,
+            String muscleGroup,
+            EquipmentType equipmentType,
+            String defaultNotes,
+            boolean isActive
+    ) {
+        String sql = """
+                UPDATE exercises
+                SET workout_day_id = :workoutDayId,
+                    name = :name,
+                    muscle_group = :muscleGroup,
+                    equipment_type = :equipmentType,
+                    default_notes = :defaultNotes,
+                    is_active = :isActive
+                WHERE id = :id
+                RETURNING id, workout_day_id, name, muscle_group, equipment_type, default_notes, is_active
+                """;
+        return jdbcClient.sql(sql)
+                .param("id", id)
+                .param("workoutDayId", workoutDayId)
+                .param("name", name)
+                .param("muscleGroup", muscleGroup)
+                .param("equipmentType", equipmentType.name())
+                .param("defaultNotes", defaultNotes)
+                .param("isActive", isActive)
+                .query(Exercise.class)
+                .single();
+    }
+
     public Optional<Exercise> findActiveById(Long id) {
         String sql = """
                 SELECT id, workout_day_id, name, muscle_group, equipment_type, default_notes, is_active

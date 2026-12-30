@@ -106,6 +106,21 @@ public class WorkoutSessionRepository {
                 .optional();
     }
 
+    public boolean existsActiveSessionForWorkoutDay(Long workoutDayId) {
+        String sql = """
+                SELECT EXISTS (
+                    SELECT 1
+                    FROM workout_sessions
+                    WHERE workout_day_id = :workoutDayId
+                      AND status = 'IN_PROGRESS'
+                )
+                """;
+        return jdbcClient.sql(sql)
+                .param("workoutDayId", workoutDayId)
+                .query(Boolean.class)
+                .single();
+    }
+
     public Optional<WorkoutSession> findActiveSession()
     {
         String sql = """

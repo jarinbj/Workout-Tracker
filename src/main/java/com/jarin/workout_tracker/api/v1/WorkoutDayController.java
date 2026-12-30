@@ -2,6 +2,7 @@ package com.jarin.workout_tracker.api.v1;
 
 import com.jarin.workout_tracker.api.v1.dto.CreateWorkoutDayRequest;
 import com.jarin.workout_tracker.api.v1.dto.ExerciseLastSessionResponse;
+import com.jarin.workout_tracker.api.v1.dto.UpdateWorkoutDayRequest;
 import com.jarin.workout_tracker.api.v1.dto.WorkoutDayLastSessionResponse;
 import com.jarin.workout_tracker.api.v1.dto.WorkoutDayResponse;
 import com.jarin.workout_tracker.domain.WorkoutDay;
@@ -10,6 +11,7 @@ import com.jarin.workout_tracker.service.WorkoutDayService;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -45,6 +47,14 @@ public class WorkoutDayController {
                 .buildAndExpand(created.id())
                 .toUri();
         return ResponseEntity.created(location).body(WorkoutDayResponse.from(created));
+    }
+
+    @PatchMapping("/{id}")
+    public WorkoutDayResponse updateWorkoutDay(
+            @PathVariable Long id,
+            @Valid @RequestBody UpdateWorkoutDayRequest request
+    ) {
+        return WorkoutDayResponse.from(workoutDayService.updateWorkoutDay(id, request));
     }
 
     @GetMapping("/{id}/last-session")

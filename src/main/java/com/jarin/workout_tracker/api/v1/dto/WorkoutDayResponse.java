@@ -6,9 +6,10 @@ import com.jarin.workout_tracker.domain.WorkoutDay;
 public record WorkoutDayResponse(
         Long id,
         String name,
-        int rotationOrder
+        int rotationOrder,
+        boolean isActive
 ) {
     public static WorkoutDayResponse from(WorkoutDay day) {
-        return new WorkoutDayResponse(day.id(), day.name(), day.rotationOrder());
+        return new WorkoutDayResponse(day.id(), day.name(), day.rotationOrder(), day.isActive());
     }
 }

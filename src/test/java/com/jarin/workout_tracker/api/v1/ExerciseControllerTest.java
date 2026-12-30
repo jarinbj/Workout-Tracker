@@ -1,17 +1,22 @@
 package com.jarin.workout_tracker.api.v1;
 
+import com.jarin.workout_tracker.api.v1.dto.UpdateExerciseRequest;
 import com.jarin.workout_tracker.domain.EquipmentType;
 import com.jarin.workout_tracker.domain.Exercise;
 import com.jarin.workout_tracker.domain.ExerciseCatalogItem;
 import com.jarin.workout_tracker.domain.ExerciseHistory;
 import com.jarin.workout_tracker.domain.ExerciseHistoryEntry;
+import com.jarin.workout_tracker.exception.DuplicateResourceException;
 import com.jarin.workout_tracker.exception.GlobalExceptionHandler;
+import com.jarin.workout_tracker.exception.InvalidRequestException;
+import com.jarin.workout_tracker.exception.ResourceConflictException;
 import com.jarin.workout_tracker.exception.ResourceNotFoundException;
 import com.jarin.workout_tracker.service.ExerciseService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -23,6 +28,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -143,5 +149,128 @@ class ExerciseControllerTest {
                 .andExpect(jsonPath("$.detail").value("Invalid value for parameter 'id'."));
 
         verifyNoInteractions(exerciseService);
+    }
+
+    @Test
+    void updateExercise_returnsOkWithUpdatedExercise() throws Exception {
+        UpdateExerciseRequest expectedRequest = new UpdateExerciseRequest(null, null, null, null, "", false);
+        Exercise updated = new Exercise(1L, 1L, "Chest Press Machine", "Chest", EquipmentType.MACHINE, null, false);
+        when(exerciseService.updateExercise(1L, expectedRequest)).thenReturn(updated);
+
+        mockMvc.perform(patch("/api/v1/exercises/1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "defaultNotes": "",
+                                  "isActive": false
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(1))
+                .andExpect(jsonPath("$.workoutDayId").value(1))
+                .andExpect(jsonPath("$.name").value("Chest Press Machine"))
+                .andExpect(jsonPath("$.defaultNotes").isEmpty())
+                .andExpect(jsonPath("$.isActive").value(false));
+
+        verify(exerciseService).updateExercise(1L, expectedRequest);
+    }
+
+    @Test
+    void updateExercise_returnsBadRequestForEmptyPayload() throws Exception {
+        UpdateExerciseRequest emptyRequest = new UpdateExerciseRequest(null, null, null, null, null, null);
+        when(exerciseService.updateExercise(1L, emptyRequest))
+                .thenThrow(new InvalidRequestException("At least one field must be provided to update an exercise."));
+
+        mockMvc.perform(patch("/api/v1/exercises/1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Invalid Request"))
+                .andExpect(jsonPath("$.detail").value("At least one field must be provided to update an exercise."));
+
+        verify(exerciseService).updateExercise(1L, emptyRequest);
+    }
+
+    @Test
+    void updateExercise_returnsBadRequestForBlankFieldsAndNonPositiveWorkoutDayId() throws Exception {
+        mockMvc.perform(patch("/api/v1/exercises/1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "workoutDayId": 0,
+                                  "name": "   ",
+                                  "muscleGroup": ""
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Validation Failed"))
+                .andExpect(jsonPath("$.errors.workoutDayId").exists())
+                .andExpect(jsonPath("$.errors.name").exists())
+                .andExpect(jsonPath("$.errors.muscleGroup").exists());
+
+        verifyNoInteractions(exerciseService);
+    }
+
+    @Test
+    void updateExercise_returnsBadRequestForInvalidEquipmentType() throws Exception {
+        mockMvc.perform(patch("/api/v1/exercises/1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "equipmentType": "CABLE_INVALID"
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Malformed Request"));
+
+        verifyNoInteractions(exerciseService);
+    }
+
+    @Test
+    void updateExercise_returnsNotFoundWhenExerciseOrTargetDayMissing() throws Exception {
+        UpdateExerciseRequest request = new UpdateExerciseRequest(99L, null, null, null, null, null);
+        when(exerciseService.updateExercise(1L, request))
+                .thenThrow(new ResourceNotFoundException("Workout day not found for id: 99"));
+
+        mockMvc.perform(patch("/api/v1/exercises/1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"workoutDayId\": 99}"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.title").value("Resource Not Found"))
+                .andExpect(jsonPath("$.detail").value("Workout day not found for id: 99"));
+
+        verify(exerciseService).updateExercise(1L, request);
+    }
+
+    @Test
+    void updateExercise_returnsConflictOnDuplicateExercise() throws Exception {
+        UpdateExerciseRequest request = new UpdateExerciseRequest(null, "Incline Press", null, null, null, null);
+        when(exerciseService.updateExercise(1L, request))
+                .thenThrow(new DuplicateResourceException("Exercise 'Incline Press' already exists for workout day id: 1"));
+
+        mockMvc.perform(patch("/api/v1/exercises/1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\": \"Incline Press\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.title").value("Conflict"))
+                .andExpect(jsonPath("$.detail").value("Exercise 'Incline Press' already exists for workout day id: 1"));
+
+        verify(exerciseService).updateExercise(1L, request);
+    }
+
+    @Test
+    void updateExercise_returnsConflictOnReactivatingUnderArchivedDay() throws Exception {
+        UpdateExerciseRequest request = new UpdateExerciseRequest(null, null, null, null, null, true);
+        when(exerciseService.updateExercise(1L, request))
+                .thenThrow(new ResourceConflictException("Cannot reactivate exercise while its workout day (5) is archived."));
+
+        mockMvc.perform(patch("/api/v1/exercises/1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"isActive\": true}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.title").value("Conflict"))
+                .andExpect(jsonPath("$.detail").value("Cannot reactivate exercise while its workout day (5) is archived."));
+
+        verify(exerciseService).updateExercise(1L, request);
     }
 }
