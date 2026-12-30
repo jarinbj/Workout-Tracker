@@ -1,6 +1,6 @@
 # **Workout Progression API — Design Document & Roadmap**
 
-*Author: Jarin Jensen \| Created: December 8, 2026 \| Status: In Progress (Milestones 1, 2, 3 & 4 Complete — Milestone 5: Core AWS Building Blocks Up Next)*  
+*Author: Jarin Jensen \| Created: December 8, 2026 \| Status: In Progress (Milestones 1, 2, 3 & 4 Complete — Milestone 4+ Polish Up Next; Milestone 5 AWS S3 Backups Deferred)*  
 *Target Stack: Java 25 (LTS), Spring Boot 4.2, Maven, PostgreSQL 19, Flyway, Spring Data JDBC (JdbcClient), JUnit 5 & Mockito, OpenAPI/Swagger UI, React + TypeScript + Vite + Tailwind CSS (`/frontend`), Docker Compose, GitHub Actions, AWS S3 (IAM).*  
 *Shared Brain Location: docs/DESIGN.md in Git (live source of truth for Google Antigravity as of December 27, 2026); this Google Doc serves as the milestone snapshot/backup.*
 
@@ -160,7 +160,7 @@ All endpoints live under `/api/v1`, validate payloads with Bean Validation (`@Va
 - [x] Add secondary Progress & Catalog views: Exercise Progression History (`GET /api/v1/exercises/{id}/history`), Weekly Muscle Volume (`GET /api/v1/stats/weekly-volume`), and quick modals to add workout days and exercises (`POST /api/v1/workout-days`, `POST /api/v1/exercises`) (Completed — Issue \#23).  
 - [x] Package `/frontend` into the multi-stage `Dockerfile` (`node:22-alpine` -> Spring Boot static resources + SPA fallback preserving `/api/**` 404s and `/swagger-ui/**`), add a `frontend` build/typecheck job to `.github/workflows/ci.yml`, add mobile web manifest/icons, update `docs/DEPLOYMENT.md` & `README.md`, and verify live on Proxmox from a phone over Tailscale (Completed — Issue \#24).
 
-## **Milestone 5: Core AWS Building Blocks (Tier 2 — AWS)**
+## **Milestone 5: Core AWS Building Blocks (Tier 2 — AWS) (Deferred / Long-Term Backlog)**
 
 - [ ] Ensure AWS root MFA and a low monthly billing alarm (\$5–\$10) are active before creating any resources.  
 - [ ] Create a private S3 bucket (block all public access, default encryption enabled) and a least-privilege IAM policy/user scoped strictly to `s3:PutObject` and `s3:ListBucket` on `backups/workout-tracker/*`.  
@@ -177,9 +177,9 @@ All endpoints live under `/api/v1`, validate payloads with Bean Validation (`@Va
 
 ## **Current Snapshot**
 
-* **Active Milestone:** Milestone 5 — Core AWS Building Blocks (Milestones 1, 2, 3 & 4 complete; optional Milestone 4+ in-app catalog edit queued alongside Milestone 5)  
+* **Active Milestone:** Milestone 4+ — In-App Gym Polish & Enhancements (Milestones 1, 2, 3 & 4 complete; Milestone 5: AWS S3 Offsite Backups parked in Long-Term Deferred / Parking Lot)  
 * **Last Completed Issue:** Issue \#24 (Package `/frontend` into multi-stage Docker build, CI pipeline & Proxmox deploy — `SpaWebMvcConfig` with `PathResourceResolver` SPA fallback preserving `/api/**` RFC 7807 `404 ProblemDetail`, `/swagger-ui/**`, `/v3/api-docs/**`, and missing dotted asset 404s, `no-cache` on `index.html` / `immutable` on Vite `/assets/**`, and `WebServerFactoryCustomizer` mapping `.webmanifest` \-\> `application/manifest+json`; `SpaRoutingTest` with 5 `@WebMvcTest`/customizer tests using test-only static fixtures; mobile `manifest.webmanifest`, `favicon.svg`, and dark/emerald PNG icons wired into `frontend/index.html`; 3-stage `Dockerfile` `node:22-alpine` \-\> `eclipse-temurin:25-jdk` embedding `frontend/dist/` into `BOOT-INF/classes/static/` \-\> non-root `eclipse-temurin:25-jre-alpine`; tightened `.dockerignore` with nested `**/.env*` exclusions; `.github/workflows/ci.yml` parallel `Frontend Build` job + gated `Docker Build` verifying both ADR-03 exclusions and ADR-08 static bundle presence; updated `README.md` & `docs/DEPLOYMENT.md`; `91/91` backend tests passing DB-free, `npm.cmd run build` clean, local Docker verified at `158.5 MiB` api / `58.1 MiB` db, GitHub Actions CI green) — merged December 29, 2026 (PR \#28)  
-* **Next Active Issue:** Queued (Not Yet in GitHub) — \[Milestone 4+ \| backend, frontend\] Edit existing exercises & workout days (`PATCH /api/v1/exercises/{id}` & `PATCH /api/v1/workout-days/{id}`) with in-app settings/notes UI *(or Milestone 5 AWS S3 offsite backups)*  
+* **Next Active Issue:** Queued (Not Yet in GitHub) — \[Milestone 4+ \| backend, frontend\] Edit existing exercises & workout days (`PATCH /api/v1/exercises/{id}` & `PATCH /api/v1/workout-days/{id}`) with in-app settings/notes UI  
 * **Live Endpoints:** `GET /api/v1/health`, `GET /api/v1/workout-days`, `POST /api/v1/workout-days`, `GET /api/v1/workout-days/{id}/last-session`, `GET /api/v1/rotation/next`, `GET /api/v1/exercises`, `POST /api/v1/exercises`, `GET /api/v1/exercises/{id}/history`, `POST /api/v1/sessions`, `GET /api/v1/sessions/{sessionId}`, `POST /api/v1/sessions/{sessionId}/sets`, `DELETE /api/v1/sessions/{sessionId}/sets/{setId}`, `PATCH /api/v1/sessions/{sessionId}/complete`, `PATCH /api/v1/sessions/{sessionId}/abandon`, `GET /api/v1/stats/weekly-volume`  
 * **Current Flyway State:** `src/main/resources/db/migration/V1__init.sql` (schema \+ indexes) and `src/main/resources/db/local/R__seed_rotation.sql` (local-only repeatable seed with 5 workout days and 24 exercises)  
 * **Architecture:** Strict one-way package-by-layer (`api/v1`, `api/v1/dto`, `service`, `repository`, `domain`, `exception`, `config`)  
@@ -213,19 +213,9 @@ All endpoints live under `/api/v1`, validate payloads with Bean Validation (`@Va
     * Frontend: Add quick edit triggers/modals on Rotation Home and Active Session cards so machine pin settings / `defaultNotes` can be updated on the spot at the gym and immediately reflected in benchmarks and logger cards.  
   * **Unit Test & Verification Checklist:** JUnit 5 + Mockito service & `@WebMvcTest` tests for partial updates, `400`/`404`/`409` handling, and soft-archive behavior; `.\mvnw.cmd test`, `npm.cmd run build`, and live UI edit verification.
 
-* **Queued (Not Yet in GitHub) — \[Milestone 5 \| devops\] Automate offsite AWS S3 uploads for nightly Proxmox `pg_dump` backups** (Est: 0.5–1 day)  
-  * **Goal:** Protect Proxmox workout data against local host or disk failure by extending the nightly backup workflow to upload verified compressed `pg_dump` snapshots to a private, encrypted AWS S3 bucket using least-privilege IAM credentials, and prove end-to-end restore from S3.  
-  * **Scope:**  
-    * Verify AWS root MFA and a low monthly billing alarm (\$5–\$10) are active before provisioning any AWS resources.  
-    * Create a private S3 bucket (Block All Public Access enabled, default SSE encryption, optional lifecycle expiration) and a least-privilege IAM user/policy scoped strictly to `s3:PutObject` and `s3:ListBucket` on `backups/workout-tracker/*` (no delete or admin permissions).  
-    * Extend `scripts/backup-db.sh` with opt-in S3 upload support (`S3_BUCKET` / `S3_PREFIX` env vars, running only after local `gzip -t` + non-empty verification succeeds, and staying backward-compatible when unset) and document AWS setup + S3 restore drill steps in `docs/DEPLOYMENT.md`.  
-    * Run a live backup \-\> S3 upload \-\> S3 download \-\> local PostgreSQL 19 restore drill.  
-  * **Edge Cases:** Never commit AWS access keys or bucket names/ARNs to Git (keep credentials root-only `0600` on Proxmox); verify `backup-db.sh` still succeeds locally when `S3_BUCKET` is unset; confirm backup IAM credentials are denied `s3:DeleteObject` and access outside `backups/workout-tracker/*`.  
-  * **Acceptance Criteria:** Root MFA + billing alarm active; private S3 bucket + least-privilege IAM policy verified; `scripts/backup-db.sh` uploads verified `.sql.gz` backups to `s3://<bucket>/backups/workout-tracker/`; `docs/DEPLOYMENT.md` updated; live S3 download + local Postgres 19 restore drill passes with `ON_ERROR_STOP=1`.  
-  * **Unit Test & Verification Checklist:** Existing `.\mvnw.cmd test` (66+ tests) and GitHub Actions CI pass green; manual `backup-db.sh` run uploads to S3; `aws s3 rm` with backup IAM credentials returns `AccessDenied`; downloaded S3 snapshot restores cleanly into a disposable Postgres 19 database.
-
 ## **Parking Lot / Deferred Follow-Ups**
 
+* **Long-Term Deferred — Milestone 5 AWS S3 Offsite Backups:** Extend `scripts/backup-db.sh` with opt-in `S3_BUCKET`/`S3_PREFIX` upload support to a private, encrypted AWS S3 bucket using least-privilege IAM (`s3:PutObject` and `s3:ListBucket` on `backups/workout-tracker/*`, root MFA + billing alarm active) and run a full S3 download -> local Postgres 19 restore drill. Parked for now while local Proxmox nightly `pg_dump` backups with 14-day retention meet current needs.  
 * Optional CI speedup: remove `needs: test` in `.github/workflows/ci.yml` to run `Unit Tests` and `Docker Build` in parallel if faster PR turnaround is preferred over gated skipping.  
 * Remove unused Spring Initializr `HELP.md` stub from repo root.  
 * Bootstrap real 5-day workout rotation and machines on the live Proxmox instance via Swagger UI (deferred from Issue \#13 Step 5 until ready to load real gym machines).  
