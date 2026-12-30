@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   Check,
   Loader2,
+  Pencil,
   Plus,
   StickyNote,
   Trash2,
@@ -32,7 +33,9 @@ export interface LoggerExercise {
   lastPerformedAt: string | null;
   lastSessionSets: LastSessionSetResponse[];
   isOffDay: boolean;
+  homeWorkoutDayId?: number | null;
   homeWorkoutDayName?: string;
+  isArchived?: boolean;
 }
 
 interface ExerciseLoggerCardProps {
@@ -43,6 +46,7 @@ interface ExerciseLoggerCardProps {
   deletingSetId: number | null;
   onLogSet: (payload: LogSetRequest) => Promise<boolean>;
   onDeleteSet: (setId: number) => Promise<void>;
+  onEdit?: (options?: { focusNotes?: boolean }) => void;
   onViewHistory?: () => void;
 }
 
@@ -92,6 +96,7 @@ export function ExerciseLoggerCard({
   deletingSetId,
   onLogSet,
   onDeleteSet,
+  onEdit,
   onViewHistory,
 }: ExerciseLoggerCardProps) {
   const initial = getInitialValues(
@@ -156,7 +161,7 @@ export function ExerciseLoggerCard({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (submitting || readOnly) {
+    if (submitting || readOnly || exercise.isArchived) {
       return;
     }
 
@@ -248,6 +253,8 @@ export function ExerciseLoggerCard({
     loggedSets.length > 0
       ? loggedSets[loggedSets.length - 1].setNumber + 1
       : 1;
+  const canEdit = Boolean(onEdit && !readOnly && !exercise.isArchived);
+  const effectiveReadOnly = readOnly || Boolean(exercise.isArchived);
 
   return (
     <article className="rounded-2xl border border-slate-800/90 bg-slate-900/80 p-4 shadow-sm">
@@ -261,6 +268,11 @@ export function ExerciseLoggerCard({
             {exercise.isOffDay && (
               <span className="rounded-md bg-violet-500/20 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-violet-300 ring-1 ring-violet-500/30">
                 Off-Day
+              </span>
+            )}
+            {exercise.isArchived && (
+              <span className="rounded-md bg-rose-500/20 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-rose-300 ring-1 ring-rose-500/30">
+                Archived
               </span>
             )}
           </div>
@@ -279,7 +291,18 @@ export function ExerciseLoggerCard({
               {loggedSets.length}
             </span>
           )}
-          {onViewHistory && (
+          {canEdit && (
+            <button
+              type="button"
+              onClick={() => onEdit?.()}
+              aria-label={`Edit ${exercise.name}`}
+              title="Edit exercise or pin settings"
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700/80 bg-slate-800/80 text-slate-300 transition hover:border-emerald-500/50 hover:text-emerald-300 active:scale-95"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+            </button>
+          )}
+          {onViewHistory && !exercise.isArchived && (
             <button
               type="button"
               onClick={onViewHistory}
@@ -297,12 +320,26 @@ export function ExerciseLoggerCard({
       </div>
 
       {/* Default Machine Notes */}
-      {exercise.defaultNotes && (
-        <div className="mt-2.5 flex items-start gap-1.5 rounded-xl bg-amber-500/10 px-2.5 py-2 text-xs text-amber-200/90 ring-1 ring-amber-500/20">
-          <StickyNote className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
-          <span>{exercise.defaultNotes}</span>
-        </div>
-      )}
+      {exercise.defaultNotes &&
+        (canEdit ? (
+          <button
+            type="button"
+            onClick={() => onEdit?.({ focusNotes: true })}
+            aria-label={`Edit machine notes for ${exercise.name}`}
+            className="mt-2.5 flex w-full items-start justify-between gap-2 rounded-xl bg-amber-500/10 px-2.5 py-2 text-left text-xs text-amber-200/90 ring-1 ring-amber-500/20 transition hover:bg-amber-500/15 hover:ring-amber-400/40 active:scale-[0.99]"
+          >
+            <span className="flex items-start gap-1.5">
+              <StickyNote className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
+              <span>{exercise.defaultNotes}</span>
+            </span>
+            <Pencil className="mt-0.5 h-3 w-3 shrink-0 text-amber-400/70" />
+          </button>
+        ) : (
+          <div className="mt-2.5 flex items-start gap-1.5 rounded-xl bg-amber-500/10 px-2.5 py-2 text-xs text-amber-200/90 ring-1 ring-amber-500/20">
+            <StickyNote className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
+            <span>{exercise.defaultNotes}</span>
+          </div>
+        ))}
 
       {/* Pinned Last-Session Benchmark */}
       <div className="mt-3 rounded-xl bg-slate-950/70 px-3 py-2 ring-1 ring-slate-800/80">
@@ -396,8 +433,16 @@ export function ExerciseLoggerCard({
         </div>
       )}
 
+      {/* Archived Notice */}
+      {exercise.isArchived && !readOnly && (
+        <p className="mt-3 rounded-xl border border-rose-500/25 bg-rose-950/30 px-3 py-2 text-xs text-rose-200/90">
+          Archived — new sets cannot be logged here, while sets already logged
+          remain saved.
+        </p>
+      )}
+
       {/* Smart Set Logger Form */}
-      {!readOnly && (
+      {!effectiveReadOnly && (
         <form onSubmit={(e) => void handleSubmit(e)} className="mt-3.5 space-y-2.5">
           {exercise.equipmentType === 'CARDIO' ? (
             <div className="grid grid-cols-2 gap-2.5">

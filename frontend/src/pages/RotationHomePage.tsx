@@ -5,6 +5,7 @@ import {
   ChevronRight,
   Clock,
   Dumbbell,
+  Pencil,
   Play,
   Plus,
   RefreshCw,
@@ -21,6 +22,11 @@ import type {
 import { AddExerciseModal } from '../components/AddExerciseModal';
 import { AddWorkoutDayModal } from '../components/AddWorkoutDayModal';
 import { BottomNav } from '../components/BottomNav';
+import {
+  EditExerciseModal,
+  type EditableExercise,
+} from '../components/EditExerciseModal';
+import { EditWorkoutDayModal } from '../components/EditWorkoutDayModal';
 import { ErrorBanner } from '../components/ErrorBanner';
 import {
   formatCompactSet,
@@ -55,6 +61,10 @@ export function RotationHomePage() {
   // Quick Catalog Management modals
   const [addDayOpen, setAddDayOpen] = useState(false);
   const [addExerciseOpen, setAddExerciseOpen] = useState(false);
+  const [editDayOpen, setEditDayOpen] = useState(false);
+  const [editingExercise, setEditingExercise] =
+    useState<EditableExercise | null>(null);
+  const [editExerciseFocusNotes, setEditExerciseFocusNotes] = useState(false);
   const [catalogMuscleGroups, setCatalogMuscleGroups] = useState<string[]>([]);
 
   const loadHome = useCallback(
@@ -190,8 +200,7 @@ export function RotationHomePage() {
     }
   }
 
-  async function handleOpenAddExercise() {
-    setAddExerciseOpen(true);
+  async function loadMuscleGroupSuggestions() {
     try {
       const items = await api.listExercises();
       const unique = Array.from(
@@ -203,12 +212,52 @@ export function RotationHomePage() {
     }
   }
 
+  async function handleOpenAddExercise() {
+    setAddExerciseOpen(true);
+    await loadMuscleGroupSuggestions();
+  }
+
+  function handleOpenEditExercise(
+    exercise: ExerciseLastSessionResponse,
+    focusNotes = false,
+  ) {
+    setEditingExercise({
+      id: exercise.id,
+      workoutDayId: selectedDay?.id ?? null,
+      name: exercise.name,
+      muscleGroup: exercise.muscleGroup,
+      equipmentType: exercise.equipmentType,
+      defaultNotes: exercise.defaultNotes,
+    });
+    setEditExerciseFocusNotes(focusNotes);
+    void loadMuscleGroupSuggestions();
+  }
+
   function handleWorkoutDayCreated(created: WorkoutDayResponse) {
     void loadHome({ targetDayId: created.id });
   }
 
+  function handleWorkoutDayUpdated(updated: WorkoutDayResponse) {
+    void loadHome({ targetDayId: updated.id });
+  }
+
+  function handleWorkoutDayArchived() {
+    // Reload without targetDayId so UI gracefully falls back to the next active day
+    // or displays the empty-catalog state if the last active day was archived.
+    void loadHome();
+  }
+
   function handleExerciseCreated(created: ExerciseResponse) {
     void loadHome({ targetDayId: created.workoutDayId });
+  }
+
+  function handleExerciseUpdated() {
+    // Stay on the currently viewed day while refreshing benchmarks & rotation cache
+    void loadHome({ targetDayId: selectedDay?.id });
+  }
+
+  function handleExerciseArchived() {
+    void loadHome({ targetDayId: selectedDay?.id });
   }
 
   const suggestedRotationOrder = useMemo(() => {
@@ -416,13 +465,22 @@ export function RotationHomePage() {
                       {selectedDay.name}
                     </h2>
                   </div>
-                  <div className="flex shrink-0 items-center gap-2">
+                  <div className="flex shrink-0 items-center gap-1.5">
                     <span className="text-xs font-medium text-slate-400">
                       {displayedExercises.length}{' '}
                       {displayedExercises.length === 1
                         ? 'exercise'
                         : 'exercises'}
                     </span>
+                    <button
+                      type="button"
+                      onClick={() => setEditDayOpen(true)}
+                      aria-label={`Edit ${selectedDay.name}`}
+                      title="Edit or archive workout day"
+                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700/80 bg-slate-900 text-slate-300 transition hover:border-emerald-500/50 hover:bg-slate-800 hover:text-emerald-300 active:scale-95"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </button>
                     <button
                       type="button"
                       onClick={() => void handleOpenAddExercise()}
@@ -474,6 +532,15 @@ export function RotationHomePage() {
                           <div className="flex shrink-0 items-center gap-1.5">
                             <button
                               type="button"
+                              onClick={() => handleOpenEditExercise(exercise)}
+                              aria-label={`Edit ${exercise.name}`}
+                              title="Edit exercise or pin settings"
+                              className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700/80 bg-slate-800/80 text-slate-300 transition hover:border-emerald-500/50 hover:text-emerald-300 active:scale-95"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
                               onClick={() =>
                                 navigate(`/history?exerciseId=${exercise.id}`)
                               }
@@ -490,10 +557,20 @@ export function RotationHomePage() {
                         </div>
 
                         {exercise.defaultNotes && (
-                          <div className="mt-2.5 flex items-start gap-1.5 rounded-xl bg-amber-500/10 px-2.5 py-2 text-xs text-amber-200/90 ring-1 ring-amber-500/20">
-                            <StickyNote className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
-                            <span>{exercise.defaultNotes}</span>
-                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleOpenEditExercise(exercise, true)
+                            }
+                            aria-label={`Edit machine notes for ${exercise.name}`}
+                            className="mt-2.5 flex w-full items-start justify-between gap-2 rounded-xl bg-amber-500/10 px-2.5 py-2 text-left text-xs text-amber-200/90 ring-1 ring-amber-500/20 transition hover:bg-amber-500/15 hover:ring-amber-400/40 active:scale-[0.99]"
+                          >
+                            <span className="flex items-start gap-1.5">
+                              <StickyNote className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
+                              <span>{exercise.defaultNotes}</span>
+                            </span>
+                            <Pencil className="mt-0.5 h-3 w-3 shrink-0 text-amber-400/70" />
+                          </button>
                         )}
 
                         <div className="mt-3 border-t border-slate-800/80 pt-2.5">
@@ -578,6 +655,34 @@ export function RotationHomePage() {
         muscleGroupSuggestions={muscleGroupSuggestions}
         onClose={() => setAddExerciseOpen(false)}
         onCreated={handleExerciseCreated}
+      />
+
+      <EditWorkoutDayModal
+        open={editDayOpen}
+        workoutDay={selectedDay}
+        hasActiveSession={Boolean(
+          activeSession &&
+            nextRotation &&
+            selectedDay &&
+            nextRotation.workoutDay.id === selectedDay.id,
+        )}
+        onClose={() => setEditDayOpen(false)}
+        onUpdated={handleWorkoutDayUpdated}
+        onArchived={handleWorkoutDayArchived}
+      />
+
+      <EditExerciseModal
+        open={editingExercise !== null}
+        exercise={editingExercise}
+        workoutDays={workoutDays}
+        muscleGroupSuggestions={muscleGroupSuggestions}
+        focusNotes={editExerciseFocusNotes}
+        onClose={() => {
+          setEditingExercise(null);
+          setEditExerciseFocusNotes(false);
+        }}
+        onUpdated={handleExerciseUpdated}
+        onArchived={handleExerciseArchived}
       />
 
       <BottomNav />
