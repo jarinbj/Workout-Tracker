@@ -7,15 +7,18 @@ import com.jarin.workout_tracker.repository.StatsRepository;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
+import java.time.DateTimeException;
 import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneOffset;
+import java.time.ZoneId;
 import java.time.temporal.TemporalAdjusters;
 import java.util.List;
 
 @Service
 public class StatsService {
+
+    private static final ZoneId DEFAULT_TIME_ZONE = ZoneId.of("UTC");
 
     private final StatsRepository statsRepository;
     private final Clock clock;
@@ -25,23 +28,40 @@ public class StatsService {
         this.clock = clock;
     }
 
-    public WeeklyVolume getWeeklyVolume(LocalDate weekStart, Integer minSets) {
+    public WeeklyVolume getWeeklyVolume(LocalDate weekStart, Integer minSets, String timeZone) {
         int resolvedMinSets = (minSets == null) ? 0 : minSets;
         if (resolvedMinSets < 0) {
             throw new InvalidRequestException("minSets must be greater than or equal to 0");
         }
 
+        ZoneId zoneId = resolveTimeZone(timeZone);
+
         LocalDate resolvedWeekStart = (weekStart != null)
                 ? weekStart
                 : clock.instant()
-                        .atZone(ZoneOffset.UTC)
+                        .atZone(zoneId)
                         .toLocalDate()
                         .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
 
-        Instant windowStart = resolvedWeekStart.atStartOfDay(ZoneOffset.UTC).toInstant();
-        Instant windowEnd = resolvedWeekStart.plusDays(7).atStartOfDay(ZoneOffset.UTC).toInstant();
+        Instant windowStart = resolvedWeekStart.atStartOfDay(zoneId).toInstant();
+        Instant windowEnd = resolvedWeekStart.plusDays(7).atStartOfDay(zoneId).toInstant();
 
         List<MuscleGroupVolume> muscleGroups = statsRepository.findWeeklyVolume(windowStart, windowEnd, resolvedMinSets);
-        return new WeeklyVolume(resolvedWeekStart, windowStart, windowEnd, resolvedMinSets, muscleGroups);
+        return new WeeklyVolume(resolvedWeekStart, windowStart, windowEnd, zoneId.getId(), resolvedMinSets, muscleGroups);
+    }
+
+    private ZoneId resolveTimeZone(String timeZone) {
+        if (timeZone == null) {
+            return DEFAULT_TIME_ZONE;
+        }
+        String trimmed = timeZone.trim();
+        if (trimmed.isEmpty()) {
+            throw new InvalidRequestException("timeZone must not be blank");
+        }
+        try {
+            return ZoneId.of(trimmed);
+        } catch (DateTimeException ex) {
+            throw new InvalidRequestException("Invalid timeZone: '" + trimmed + "'");
+        }
     }
 }

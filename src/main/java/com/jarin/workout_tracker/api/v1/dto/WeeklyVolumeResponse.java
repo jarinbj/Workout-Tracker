@@ -10,6 +10,7 @@ public record WeeklyVolumeResponse(
         LocalDate weekStart,
         Instant windowStart,
         Instant windowEnd,
+        String timeZone,
         int minSets,
         List<MuscleGroupVolumeResponse> muscleGroups
 ) {
@@ -21,6 +22,7 @@ public record WeeklyVolumeResponse(
                 weeklyVolume.weekStart(),
                 weeklyVolume.windowStart(),
                 weeklyVolume.windowEnd(),
+                weeklyVolume.timeZone(),
                 weeklyVolume.minSets(),
                 groups
         );

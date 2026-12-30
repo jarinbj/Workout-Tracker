@@ -24,8 +24,9 @@ public class StatsController {
     @GetMapping("/weekly-volume")
     public WeeklyVolumeResponse getWeeklyVolume(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate weekStart,
-            @RequestParam(defaultValue = "0") @Min(value = 0, message = "minSets must be greater than or equal to 0") Integer minSets
+            @RequestParam(defaultValue = "0") @Min(value = 0, message = "minSets must be greater than or equal to 0") Integer minSets,
+            @RequestParam(required = false) String timeZone
     ) {
-        return WeeklyVolumeResponse.from(statsService.getWeeklyVolume(weekStart, minSets));
+        return WeeklyVolumeResponse.from(statsService.getWeeklyVolume(weekStart, minSets, timeZone));
     }
 }

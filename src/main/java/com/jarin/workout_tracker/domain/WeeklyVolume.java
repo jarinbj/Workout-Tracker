@@ -8,6 +8,7 @@ public record WeeklyVolume(
         LocalDate weekStart,
         Instant windowStart,
         Instant windowEnd,
+        String timeZone,
         int minSets,
         List<MuscleGroupVolume> muscleGroups
 ) {}

@@ -41,13 +41,14 @@ class StatsControllerTest {
                 weekStart,
                 Instant.parse("2026-12-14T00:00:00Z"),
                 Instant.parse("2026-12-21T00:00:00Z"),
+                "UTC",
                 1,
                 List.of(
                         new MuscleGroupVolume("Chest", 4, new BigDecimal("6000.00")),
                         new MuscleGroupVolume("Core", 1, BigDecimal.ZERO)
                 )
         );
-        when(statsService.getWeeklyVolume(weekStart, 1)).thenReturn(weeklyVolume);
+        when(statsService.getWeeklyVolume(weekStart, 1, null)).thenReturn(weeklyVolume);
 
         mockMvc.perform(get("/api/v1/stats/weekly-volume")
                         .param("weekStart", "2026-12-14")
@@ -56,6 +57,7 @@ class StatsControllerTest {
                 .andExpect(jsonPath("$.weekStart").value("2026-12-14"))
                 .andExpect(jsonPath("$.windowStart").value("2026-12-14T00:00:00Z"))
                 .andExpect(jsonPath("$.windowEnd").value("2026-12-21T00:00:00Z"))
+                .andExpect(jsonPath("$.timeZone").value("UTC"))
                 .andExpect(jsonPath("$.minSets").value(1))
                 .andExpect(jsonPath("$.muscleGroups.length()").value(2))
                 .andExpect(jsonPath("$.muscleGroups[0].muscleGroup").value("Chest"))
@@ -65,7 +67,34 @@ class StatsControllerTest {
                 .andExpect(jsonPath("$.muscleGroups[1].totalSets").value(1))
                 .andExpect(jsonPath("$.muscleGroups[1].totalVolumeLbs").value(0));
 
-        verify(statsService).getWeeklyVolume(weekStart, 1);
+        verify(statsService).getWeeklyVolume(weekStart, 1, null);
+    }
+
+    @Test
+    void getWeeklyVolume_forwardsTimeZoneParameterAndReturnsResolvedTimeZone() throws Exception {
+        LocalDate weekStart = LocalDate.of(2026, 12, 21);
+        WeeklyVolume weeklyVolume = new WeeklyVolume(
+                weekStart,
+                Instant.parse("2026-12-21T07:00:00Z"),
+                Instant.parse("2026-12-28T07:00:00Z"),
+                "America/Denver",
+                0,
+                List.of(new MuscleGroupVolume("Back", 6, new BigDecimal("9000.00")))
+        );
+        when(statsService.getWeeklyVolume(weekStart, 0, "America/Denver")).thenReturn(weeklyVolume);
+
+        mockMvc.perform(get("/api/v1/stats/weekly-volume")
+                        .param("weekStart", "2026-12-21")
+                        .param("timeZone", "America/Denver"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.weekStart").value("2026-12-21"))
+                .andExpect(jsonPath("$.windowStart").value("2026-12-21T07:00:00Z"))
+                .andExpect(jsonPath("$.windowEnd").value("2026-12-28T07:00:00Z"))
+                .andExpect(jsonPath("$.timeZone").value("America/Denver"))
+                .andExpect(jsonPath("$.minSets").value(0))
+                .andExpect(jsonPath("$.muscleGroups[0].muscleGroup").value("Back"));
+
+        verify(statsService).getWeeklyVolume(weekStart, 0, "America/Denver");
     }
 
     @Test
@@ -90,14 +119,14 @@ class StatsControllerTest {
 
     @Test
     void getWeeklyVolume_returnsBadRequestWhenServiceThrowsInvalidRequestException() throws Exception {
-        when(statsService.getWeeklyVolume(null, 0))
-                .thenThrow(new InvalidRequestException("minSets must be greater than or equal to 0"));
+        when(statsService.getWeeklyVolume(null, 0, "Mars/Olympus_Mons"))
+                .thenThrow(new InvalidRequestException("Invalid timeZone: 'Mars/Olympus_Mons'"));
 
-        mockMvc.perform(get("/api/v1/stats/weekly-volume"))
+        mockMvc.perform(get("/api/v1/stats/weekly-volume").param("timeZone", "Mars/Olympus_Mons"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.title").value("Invalid Request"))
-                .andExpect(jsonPath("$.detail").value("minSets must be greater than or equal to 0"));
+                .andExpect(jsonPath("$.detail").value("Invalid timeZone: 'Mars/Olympus_Mons'"));
 
-        verify(statsService).getWeeklyVolume(null, 0);
+        verify(statsService).getWeeklyVolume(null, 0, "Mars/Olympus_Mons");
     }
 }

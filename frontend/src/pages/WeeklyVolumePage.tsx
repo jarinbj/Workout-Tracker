@@ -18,7 +18,19 @@ import {
   toIsoDateUtc,
 } from '../utils/format';
 
-function snapToUtcMonday(isoDate: string): string | null {
+function getBrowserTimeZone(): string {
+  try {
+    const resolved = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (resolved && resolved.trim().length > 0) {
+      return resolved.trim();
+    }
+  } catch {
+    // Fallback to UTC in restricted environments
+  }
+  return 'UTC';
+}
+
+function snapToMonday(isoDate: string): string | null {
   const parsed = parseIsoDateUtc(isoDate);
   if (!parsed) {
     return null;
@@ -30,11 +42,12 @@ function snapToUtcMonday(isoDate: string): string | null {
 }
 
 export function WeeklyVolumePage() {
+  const browserTimeZone = useMemo(() => getBrowserTimeZone(), []);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<ApiError | Error | null>(null);
   const [data, setData] = useState<WeeklyVolumeResponse | null>(null);
 
-  // Undefined on first load so the backend resolves the canonical UTC Monday
+  // Undefined on first load so the backend resolves the canonical local Monday
   const [selectedWeekStart, setSelectedWeekStart] = useState<
     string | undefined
   >(undefined);
@@ -49,7 +62,11 @@ export function WeeklyVolumePage() {
       setLoading(true);
       setError(null);
       try {
-        const res = await api.getWeeklyVolume({ weekStart, minSets });
+        const res = await api.getWeeklyVolume({
+          weekStart,
+          minSets,
+          timeZone: browserTimeZone,
+        });
         if (reqId !== requestSeqRef.current) {
           return;
         }
@@ -72,7 +89,7 @@ export function WeeklyVolumePage() {
         }
       }
     },
-    [],
+    [browserTimeZone],
   );
 
   useEffect(() => {
@@ -138,7 +155,7 @@ export function WeeklyVolumePage() {
     if (!rawDate) {
       return;
     }
-    const monday = snapToUtcMonday(rawDate);
+    const monday = snapToMonday(rawDate);
     if (!monday) {
       return;
     }
@@ -215,9 +232,9 @@ export function WeeklyVolumePage() {
               </p>
               <p className="mt-0.5 text-[11px] text-slate-400">
                 {isCurrentWeek
-                  ? 'Current Week (UTC Mon–Sun)'
+                  ? 'Current Week (Mon–Sun)'
                   : activeWeekStart
-                    ? `Mon ${activeWeekStart} (UTC)`
+                    ? `Mon ${activeWeekStart}`
                     : ''}
               </p>
             </div>
