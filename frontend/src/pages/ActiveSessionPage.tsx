@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -88,10 +88,20 @@ export function ActiveSessionPage() {
   const [completedSummary, setCompletedSummary] =
     useState<SessionSummaryResponse | null>(null);
 
+  const loadReqSeqRef = useRef(0);
+  const loadedSessionIdRef = useRef<number | null>(null);
+
   const hydrateBenchmarksForOffDay = useCallback(
-    async (exerciseId: number, homeWorkoutDayId: number) => {
+    async (
+      exerciseId: number,
+      homeWorkoutDayId: number,
+      targetSessionId: number,
+    ) => {
       try {
         const lastDay = await api.getWorkoutDayLastSession(homeWorkoutDayId);
+        if (loadedSessionIdRef.current !== targetSessionId) {
+          return;
+        }
         const match = lastDay.exercises.find((e) => e.id === exerciseId);
         if (!match) {
           return;
@@ -116,6 +126,24 @@ export function ActiveSessionPage() {
   );
 
   const loadSession = useCallback(async (options?: { preserveError?: boolean }) => {
+    const reqId = ++loadReqSeqRef.current;
+    const isSessionChange = loadedSessionIdRef.current !== sessionId;
+    if (isSessionChange) {
+      loadedSessionIdRef.current = validSessionId ? sessionId : null;
+      setSession(null);
+      setTemplateExercises([]);
+      setExtraExercises([]);
+      setPrMetadata({});
+      setExerciseDayOverrides({});
+      setArchivedExerciseIds(new Set());
+      setRestTriggerCount(0);
+      setPickerOpen(false);
+      setEditingExercise(null);
+      setEditExerciseFocusNotes(false);
+      setModalMode(null);
+      setCompletedSummary(null);
+    }
+
     if (!validSessionId) {
       setLoading(false);
       setError(new Error('Invalid session ID in URL.'));
@@ -129,6 +157,9 @@ export function ActiveSessionPage() {
 
     try {
       const detail = await api.getSessionDetail(sessionId);
+      if (reqId !== loadReqSeqRef.current) {
+        return;
+      }
       setSession(detail);
       setExerciseDayOverrides({});
       setArchivedExerciseIds(new Set());
@@ -143,8 +174,14 @@ export function ActiveSessionPage() {
       let templateList: ExerciseLastSessionResponse[] = [];
       try {
         const dayLast = await api.getWorkoutDayLastSession(detail.workoutDayId);
+        if (reqId !== loadReqSeqRef.current) {
+          return;
+        }
         templateList = dayLast.exercises;
       } catch {
+        if (reqId !== loadReqSeqRef.current) {
+          return;
+        }
         // Fallback if the historical workout day was later deactivated
         templateList = [];
       }
@@ -171,6 +208,9 @@ export function ActiveSessionPage() {
       if (seenOffDay.size > 0) {
         const initialExtras = Array.from(seenOffDay.values());
         setExtraExercises((prev) => {
+          if (isSessionChange) {
+            return initialExtras;
+          }
           const merged = new Map<number, LoggerExercise>();
           for (const ex of initialExtras) {
             merged.set(ex.id, ex);
@@ -186,6 +226,9 @@ export function ActiveSessionPage() {
         // Enrich reloaded off-day exercises with defaultNotes & last-session benchmarks
         try {
           const catalog = await api.listExercises();
+          if (reqId !== loadReqSeqRef.current) {
+            return;
+          }
           setCatalogExercises(catalog);
           const catalogById = new Map(catalog.map((c) => [c.id, c]));
           const daysToFetch = new Set<number>();
@@ -213,6 +256,9 @@ export function ActiveSessionPage() {
             Array.from(daysToFetch).map(async (dayId) => {
               try {
                 const dayData = await api.getWorkoutDayLastSession(dayId);
+                if (reqId !== loadReqSeqRef.current) {
+                  return;
+                }
                 const byId = new Map(dayData.exercises.map((e) => [e.id, e]));
                 setExtraExercises((prev) =>
                   prev.map((ex) => {
@@ -235,13 +281,20 @@ export function ActiveSessionPage() {
         } catch {
           // Ignore non-critical catalog enrichment error
         }
+      } else if (isSessionChange) {
+        setExtraExercises([]);
       }
     } catch (err: unknown) {
+      if (reqId !== loadReqSeqRef.current) {
+        return;
+      }
       setError(
         err instanceof Error ? err : new Error('Failed to load session.'),
       );
     } finally {
-      setLoading(false);
+      if (reqId === loadReqSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [sessionId, validSessionId]);
 
@@ -363,7 +416,7 @@ export function ActiveSessionPage() {
         homeWorkoutDayName: ex.workoutDayName,
       },
     ]);
-    void hydrateBenchmarksForOffDay(ex.id, ex.workoutDayId);
+    void hydrateBenchmarksForOffDay(ex.id, ex.workoutDayId, sessionId);
   }
 
   function handleOpenEditExercise(

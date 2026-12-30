@@ -50,6 +50,45 @@ interface ExerciseLoggerCardProps {
   onViewHistory?: () => void;
 }
 
+const MAX_WEIGHT_LBS = 9999.99;
+const MAX_INT = 2_147_483_647;
+const WHOLE_NUMBER_RE = /^\d+$/;
+const PLAIN_DECIMAL_RE = /^(?:\d+(?:\.\d*)?|\.\d+)$/;
+const WEIGHT_DECIMAL_RE = /^(?:\d+(?:\.\d{1,2})?|\.\d{1,2})$/;
+
+function parseWholeNumber(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!WHOLE_NUMBER_RE.test(trimmed)) {
+    return null;
+  }
+  const parsed = Number(trimmed);
+  if (!Number.isSafeInteger(parsed) || parsed > MAX_INT) {
+    return null;
+  }
+  return parsed;
+}
+
+function parseWeightInput(
+  raw: string,
+  label: string,
+): { value: number } | { error: string } {
+  const trimmed = raw.trim();
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    return { error: `${label} must be 0 or greater.` };
+  }
+  if (!PLAIN_DECIMAL_RE.test(trimmed)) {
+    return { error: `${label} must be a valid number.` };
+  }
+  if (parsed > MAX_WEIGHT_LBS) {
+    return { error: `${label} must be 9999.99 lbs or less.` };
+  }
+  if (!WEIGHT_DECIMAL_RE.test(trimmed)) {
+    return { error: `${label} can have at most 2 decimal places.` };
+  }
+  return { value: parsed };
+}
+
 function getInitialValues(
   equipmentType: EquipmentType,
   loggedSets: SessionSetDetailResponse[],
@@ -146,16 +185,18 @@ export function ExerciseLoggerCard({
     setValidationError(null);
     const current = weight.trim() === '' ? 0 : Number(weight);
     const safeCurrent = Number.isFinite(current) ? current : 0;
-    const next = Math.max(0, Math.round((safeCurrent + delta) * 100) / 100);
+    const next = Math.min(
+      MAX_WEIGHT_LBS,
+      Math.max(0, Math.round((safeCurrent + delta) * 100) / 100),
+    );
     setWeight(formatWeight(next));
   }
 
   function adjustReps(delta: number) {
     setHasEdited(true);
     setValidationError(null);
-    const current = reps.trim() === '' ? 0 : Number.parseInt(reps, 10);
-    const safeCurrent = Number.isFinite(current) ? current : 0;
-    const next = Math.max(1, safeCurrent + delta);
+    const current = parseWholeNumber(reps) ?? 0;
+    const next = Math.min(MAX_INT, Math.max(1, current + delta));
     setReps(String(next));
   }
 
@@ -170,21 +211,19 @@ export function ExerciseLoggerCard({
     let payload: LogSetRequest;
 
     if (exercise.equipmentType === 'CARDIO') {
-      const m = minutes.trim() === '' ? 0 : Number.parseInt(minutes, 10);
-      const s = seconds.trim() === '' ? 0 : Number.parseInt(seconds, 10);
-      if (
-        !Number.isFinite(m) ||
-        !Number.isFinite(s) ||
-        m < 0 ||
-        s < 0 ||
-        s > 59
-      ) {
-        setValidationError('Enter valid minutes and seconds (0–59).');
+      const m = minutes.trim() === '' ? 0 : parseWholeNumber(minutes);
+      const s = seconds.trim() === '' ? 0 : parseWholeNumber(seconds);
+      if (m === null || s === null || s > 59) {
+        setValidationError('Enter valid whole minutes and seconds (0–59).');
         return;
       }
       const totalSeconds = m * 60 + s;
       if (totalSeconds <= 0) {
         setValidationError('Duration must be greater than 0 seconds.');
+        return;
+      }
+      if (totalSeconds > MAX_INT) {
+        setValidationError('Duration is too large.');
         return;
       }
       payload = {
@@ -194,19 +233,19 @@ export function ExerciseLoggerCard({
         durationSeconds: totalSeconds,
       };
     } else if (exercise.equipmentType === 'BODYWEIGHT') {
-      const parsedReps = Number.parseInt(reps, 10);
-      if (!Number.isFinite(parsedReps) || parsedReps <= 0) {
-        setValidationError('Enter reps greater than 0.');
+      const parsedReps = parseWholeNumber(reps);
+      if (parsedReps === null || parsedReps <= 0) {
+        setValidationError('Enter a whole number of reps greater than 0.');
         return;
       }
       let parsedWeight: number | null = null;
       if (weight.trim() !== '') {
-        const w = Number(weight);
-        if (!Number.isFinite(w) || w < 0) {
-          setValidationError('Added weight must be 0 or greater.');
+        const weightResult = parseWeightInput(weight, 'Added weight');
+        if ('error' in weightResult) {
+          setValidationError(weightResult.error);
           return;
         }
-        parsedWeight = w;
+        parsedWeight = weightResult.value;
       }
       payload = {
         exerciseId: exercise.id,
@@ -219,19 +258,19 @@ export function ExerciseLoggerCard({
         setValidationError('Enter weight in lbs.');
         return;
       }
-      const parsedWeight = Number(weight);
-      const parsedReps = Number.parseInt(reps, 10);
-      if (!Number.isFinite(parsedWeight) || parsedWeight < 0) {
-        setValidationError('Weight must be 0 or greater.');
+      const weightResult = parseWeightInput(weight, 'Weight');
+      if ('error' in weightResult) {
+        setValidationError(weightResult.error);
         return;
       }
-      if (!Number.isFinite(parsedReps) || parsedReps <= 0) {
-        setValidationError('Enter reps greater than 0.');
+      const parsedReps = parseWholeNumber(reps);
+      if (parsedReps === null || parsedReps <= 0) {
+        setValidationError('Enter a whole number of reps greater than 0.');
         return;
       }
       payload = {
         exerciseId: exercise.id,
-        weightLbs: parsedWeight,
+        weightLbs: weightResult.value,
         reps: parsedReps,
         durationSeconds: null,
       };
@@ -251,7 +290,7 @@ export function ExerciseLoggerCard({
 
   const nextSetDisplayNumber =
     loggedSets.length > 0
-      ? loggedSets[loggedSets.length - 1].setNumber + 1
+      ? Math.max(...loggedSets.map((s) => s.setNumber)) + 1
       : 1;
   const canEdit = Boolean(onEdit && !readOnly && !exercise.isArchived);
   const effectiveReadOnly = readOnly || Boolean(exercise.isArchived);
@@ -443,7 +482,11 @@ export function ExerciseLoggerCard({
 
       {/* Smart Set Logger Form */}
       {!effectiveReadOnly && (
-        <form onSubmit={(e) => void handleSubmit(e)} className="mt-3.5 space-y-2.5">
+        <form
+          onSubmit={(e) => void handleSubmit(e)}
+          noValidate
+          className="mt-3.5 space-y-2.5"
+        >
           {exercise.equipmentType === 'CARDIO' ? (
             <div className="grid grid-cols-2 gap-2.5">
               <div>
@@ -533,6 +576,7 @@ export function ExerciseLoggerCard({
                   type="number"
                   inputMode="decimal"
                   min={0}
+                  max={MAX_WEIGHT_LBS}
                   step="any"
                   placeholder="BW"
                   value={weight}
@@ -564,6 +608,7 @@ export function ExerciseLoggerCard({
                     type="number"
                     inputMode="decimal"
                     min={0}
+                    max={MAX_WEIGHT_LBS}
                     step="any"
                     placeholder="0"
                     value={weight}

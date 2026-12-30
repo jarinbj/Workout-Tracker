@@ -57,6 +57,8 @@ export function RotationHomePage() {
   const [startingSession, setStartingSession] = useState(false);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const dayPillRefs = useRef<Record<number, HTMLButtonElement | null>>({});
+  const homeReqSeqRef = useRef(0);
+  const daySwitchReqSeqRef = useRef(0);
 
   // Quick Catalog Management modals
   const [addDayOpen, setAddDayOpen] = useState(false);
@@ -69,7 +71,10 @@ export function RotationHomePage() {
 
   const loadHome = useCallback(
     async (options?: { preserveError?: boolean; targetDayId?: number }) => {
+      const homeReqId = ++homeReqSeqRef.current;
+      const daySeqId = ++daySwitchReqSeqRef.current;
       setLoading(true);
+      setSwitchingDay(false);
       if (!options?.preserveError) {
         setError(null);
       }
@@ -86,17 +91,27 @@ export function RotationHomePage() {
           }),
         ]);
 
+        if (homeReqId !== homeReqSeqRef.current) {
+          return;
+        }
+
         setWorkoutDays(days);
 
         if (!rotation) {
           setNextRotation(null);
-          setSelectedDay(null);
-          setDisplayedExercises([]);
+          if (daySeqId === daySwitchReqSeqRef.current) {
+            setSelectedDay(null);
+            setDisplayedExercises([]);
+          }
           setEmptyCatalog(true);
           return;
         }
 
         setNextRotation(rotation);
+
+        if (daySeqId !== daySwitchReqSeqRef.current) {
+          return;
+        }
 
         const targetDay =
           options?.targetDayId !== undefined
@@ -106,17 +121,25 @@ export function RotationHomePage() {
         if (targetDay && targetDay.id !== rotation.workoutDay.id) {
           setSelectedDay(targetDay);
           const dayLast = await api.getWorkoutDayLastSession(targetDay.id);
+          if (daySeqId !== daySwitchReqSeqRef.current) {
+            return;
+          }
           setDisplayedExercises(dayLast.exercises);
         } else {
           setSelectedDay(rotation.workoutDay);
           setDisplayedExercises(rotation.exercises);
         }
       } catch (err: unknown) {
+        if (homeReqId !== homeReqSeqRef.current) {
+          return;
+        }
         setError(
           err instanceof Error ? err : new Error('Failed to load rotation.'),
         );
       } finally {
-        setLoading(false);
+        if (homeReqId === homeReqSeqRef.current) {
+          setLoading(false);
+        }
       }
     },
     [],
@@ -152,11 +175,13 @@ export function RotationHomePage() {
       return;
     }
 
+    const reqId = ++daySwitchReqSeqRef.current;
     setSelectedDay(day);
     setError(null);
 
     // Use cached rotation data when switching back to the recommended/active day
     if (nextRotation && day.id === nextRotation.workoutDay.id) {
+      setSwitchingDay(false);
       setDisplayedExercises(nextRotation.exercises);
       return;
     }
@@ -164,13 +189,21 @@ export function RotationHomePage() {
     setSwitchingDay(true);
     try {
       const lastSession = await api.getWorkoutDayLastSession(day.id);
+      if (reqId !== daySwitchReqSeqRef.current) {
+        return;
+      }
       setDisplayedExercises(lastSession.exercises);
     } catch (err: unknown) {
+      if (reqId !== daySwitchReqSeqRef.current) {
+        return;
+      }
       setError(
         err instanceof Error ? err : new Error('Failed to load workout day.'),
       );
     } finally {
-      setSwitchingDay(false);
+      if (reqId === daySwitchReqSeqRef.current) {
+        setSwitchingDay(false);
+      }
     }
   }
 
