@@ -11,6 +11,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -42,11 +43,12 @@ class StatsServiceTest {
         );
         when(statsRepository.findWeeklyVolume(expectedStart, expectedEnd, 0)).thenReturn(rows);
 
-        WeeklyVolume result = statsService.getWeeklyVolume(null, null);
+        WeeklyVolume result = statsService.getWeeklyVolume(null, null, null);
 
         assertEquals(LocalDate.of(2026, 12, 21), result.weekStart());
         assertEquals(expectedStart, result.windowStart());
         assertEquals(expectedEnd, result.windowEnd());
+        assertEquals("UTC", result.timeZone());
         assertEquals(0, result.minSets());
         assertEquals(rows, result.muscleGroups());
         verify(statsRepository).findWeeklyVolume(expectedStart, expectedEnd, 0);
@@ -61,11 +63,12 @@ class StatsServiceTest {
         Instant expectedEnd = Instant.parse("2026-12-28T00:00:00Z");
         when(statsRepository.findWeeklyVolume(expectedStart, expectedEnd, 0)).thenReturn(List.of());
 
-        WeeklyVolume result = statsService.getWeeklyVolume(null, 0);
+        WeeklyVolume result = statsService.getWeeklyVolume(null, 0, null);
 
         assertEquals(LocalDate.of(2026, 12, 21), result.weekStart());
         assertEquals(expectedStart, result.windowStart());
         assertEquals(expectedEnd, result.windowEnd());
+        assertEquals("UTC", result.timeZone());
         assertTrue(result.muscleGroups().isEmpty());
         verify(statsRepository).findWeeklyVolume(expectedStart, expectedEnd, 0);
     }
@@ -83,11 +86,12 @@ class StatsServiceTest {
         );
         when(statsRepository.findWeeklyVolume(expectedStart, expectedEnd, 4)).thenReturn(rows);
 
-        WeeklyVolume result = statsService.getWeeklyVolume(explicitStart, 4);
+        WeeklyVolume result = statsService.getWeeklyVolume(explicitStart, 4, null);
 
         assertEquals(explicitStart, result.weekStart());
         assertEquals(expectedStart, result.windowStart());
         assertEquals(expectedEnd, result.windowEnd());
+        assertEquals("UTC", result.timeZone());
         assertEquals(4, result.minSets());
         assertEquals(rows, result.muscleGroups());
         verify(statsRepository).findWeeklyVolume(expectedStart, expectedEnd, 4);
@@ -98,7 +102,7 @@ class StatsServiceTest {
         Clock fixedClock = Clock.fixed(Instant.parse("2026-12-27T12:00:00Z"), ZoneOffset.UTC);
         StatsService statsService = new StatsService(statsRepository, fixedClock);
 
-        assertThrows(InvalidRequestException.class, () -> statsService.getWeeklyVolume(null, -1));
+        assertThrows(InvalidRequestException.class, () -> statsService.getWeeklyVolume(null, -1, null));
         verifyNoInteractions(statsRepository);
     }
 
@@ -115,11 +119,125 @@ class StatsServiceTest {
         );
         when(statsRepository.findWeeklyVolume(expectedStart, expectedEnd, 0)).thenReturn(zeroRows);
 
-        WeeklyVolume result = statsService.getWeeklyVolume(null, 0);
+        WeeklyVolume result = statsService.getWeeklyVolume(null, 0, null);
 
         assertEquals(2, result.muscleGroups().size());
         assertEquals(BigDecimal.ZERO, result.muscleGroups().get(0).totalVolumeLbs());
         assertEquals(0, result.muscleGroups().get(1).totalSets());
         assertEquals(BigDecimal.ZERO, result.muscleGroups().get(1).totalVolumeLbs());
+    }
+
+    @Test
+    void getWeeklyVolume_sundayEveningLocalTimeStaysInLocalWeek() {
+        // 2026-12-27 18:00:00-07:00 (Sunday evening MST) = 2026-12-28 01:00:00Z (already Monday in UTC)
+        Clock fixedClock = Clock.fixed(Instant.parse("2026-12-28T01:00:00Z"), ZoneOffset.UTC);
+        StatsService statsService = new StatsService(statsRepository, fixedClock);
+
+        Instant expectedStart = Instant.parse("2026-12-21T07:00:00Z");
+        Instant expectedEnd = Instant.parse("2026-12-28T07:00:00Z");
+        List<MuscleGroupVolume> rows = List.of(
+                new MuscleGroupVolume("Chest", 5, new BigDecimal("7500.00"))
+        );
+        when(statsRepository.findWeeklyVolume(expectedStart, expectedEnd, 0)).thenReturn(rows);
+
+        WeeklyVolume result = statsService.getWeeklyVolume(null, 0, "America/Denver");
+
+        assertEquals(LocalDate.of(2026, 12, 21), result.weekStart());
+        assertEquals(expectedStart, result.windowStart());
+        assertEquals(expectedEnd, result.windowEnd());
+        assertEquals("America/Denver", result.timeZone());
+        assertEquals(rows, result.muscleGroups());
+        verify(statsRepository).findWeeklyVolume(expectedStart, expectedEnd, 0);
+    }
+
+    @Test
+    void getWeeklyVolume_handlesSpringForwardDstTransition() {
+        // US Mountain Time springs forward on Sunday 2026-03-08 (23-hour day -> 167-hour week)
+        Clock fixedClock = Clock.fixed(Instant.parse("2026-03-08T18:00:00Z"), ZoneOffset.UTC);
+        StatsService statsService = new StatsService(statsRepository, fixedClock);
+
+        Instant expectedStart = Instant.parse("2026-03-02T07:00:00Z");
+        Instant expectedEnd = Instant.parse("2026-03-09T06:00:00Z");
+        when(statsRepository.findWeeklyVolume(expectedStart, expectedEnd, 0)).thenReturn(List.of());
+
+        WeeklyVolume result = statsService.getWeeklyVolume(LocalDate.of(2026, 3, 2), 0, "America/Denver");
+
+        assertEquals(LocalDate.of(2026, 3, 2), result.weekStart());
+        assertEquals(expectedStart, result.windowStart());
+        assertEquals(expectedEnd, result.windowEnd());
+        assertEquals(167, Duration.between(result.windowStart(), result.windowEnd()).toHours());
+        assertEquals("America/Denver", result.timeZone());
+        verify(statsRepository).findWeeklyVolume(expectedStart, expectedEnd, 0);
+    }
+
+    @Test
+    void getWeeklyVolume_handlesFallBackDstTransition() {
+        // US Mountain Time falls back on Sunday 2026-11-01 (25-hour day -> 169-hour week)
+        Clock fixedClock = Clock.fixed(Instant.parse("2026-11-01T18:00:00Z"), ZoneOffset.UTC);
+        StatsService statsService = new StatsService(statsRepository, fixedClock);
+
+        Instant expectedStart = Instant.parse("2026-10-26T06:00:00Z");
+        Instant expectedEnd = Instant.parse("2026-11-02T07:00:00Z");
+        when(statsRepository.findWeeklyVolume(expectedStart, expectedEnd, 0)).thenReturn(List.of());
+
+        WeeklyVolume result = statsService.getWeeklyVolume(LocalDate.of(2026, 10, 26), 0, "America/Denver");
+
+        assertEquals(LocalDate.of(2026, 10, 26), result.weekStart());
+        assertEquals(expectedStart, result.windowStart());
+        assertEquals(expectedEnd, result.windowEnd());
+        assertEquals(169, Duration.between(result.windowStart(), result.windowEnd()).toHours());
+        assertEquals("America/Denver", result.timeZone());
+        verify(statsRepository).findWeeklyVolume(expectedStart, expectedEnd, 0);
+    }
+
+    @Test
+    void getWeeklyVolume_trimsValidTimeZone() {
+        Clock fixedClock = Clock.fixed(Instant.parse("2026-12-28T01:00:00Z"), ZoneOffset.UTC);
+        StatsService statsService = new StatsService(statsRepository, fixedClock);
+
+        Instant expectedStart = Instant.parse("2026-12-21T07:00:00Z");
+        Instant expectedEnd = Instant.parse("2026-12-28T07:00:00Z");
+        when(statsRepository.findWeeklyVolume(expectedStart, expectedEnd, 0)).thenReturn(List.of());
+
+        WeeklyVolume result = statsService.getWeeklyVolume(null, 0, "  America/Denver  ");
+
+        assertEquals("America/Denver", result.timeZone());
+        verify(statsRepository).findWeeklyVolume(expectedStart, expectedEnd, 0);
+    }
+
+    @Test
+    void getWeeklyVolume_rejectsInvalidTimeZone() {
+        Clock fixedClock = Clock.fixed(Instant.parse("2026-12-27T12:00:00Z"), ZoneOffset.UTC);
+        StatsService statsService = new StatsService(statsRepository, fixedClock);
+
+        InvalidRequestException unknownZone = assertThrows(
+                InvalidRequestException.class,
+                () -> statsService.getWeeklyVolume(null, 0, "Mars/Olympus_Mons")
+        );
+        assertEquals("Invalid timeZone: 'Mars/Olympus_Mons'", unknownZone.getMessage());
+
+        assertThrows(
+                InvalidRequestException.class,
+                () -> statsService.getWeeklyVolume(null, 0, "MST")
+        );
+        verifyNoInteractions(statsRepository);
+    }
+
+    @Test
+    void getWeeklyVolume_rejectsBlankTimeZone() {
+        Clock fixedClock = Clock.fixed(Instant.parse("2026-12-27T12:00:00Z"), ZoneOffset.UTC);
+        StatsService statsService = new StatsService(statsRepository, fixedClock);
+
+        InvalidRequestException emptyEx = assertThrows(
+                InvalidRequestException.class,
+                () -> statsService.getWeeklyVolume(null, 0, "")
+        );
+        assertEquals("timeZone must not be blank", emptyEx.getMessage());
+
+        assertThrows(
+                InvalidRequestException.class,
+                () -> statsService.getWeeklyVolume(null, 0, "   ")
+        );
+        verifyNoInteractions(statsRepository);
     }
 }

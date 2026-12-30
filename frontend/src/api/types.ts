@@ -218,6 +218,7 @@ export interface WeeklyVolumeResponse {
   weekStart: string;
   windowStart: string;
   windowEnd: string;
+  timeZone: string;
   minSets: number;
   muscleGroups: MuscleGroupVolumeResponse[];
 }

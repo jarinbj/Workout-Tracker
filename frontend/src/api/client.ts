@@ -164,6 +164,7 @@ export const api = {
   getWeeklyVolume(params?: {
     weekStart?: string;
     minSets?: number;
+    timeZone?: string;
   }): Promise<WeeklyVolumeResponse> {
     const search = new URLSearchParams();
     if (params?.weekStart) {
@@ -171,6 +172,9 @@ export const api = {
     }
     if (params?.minSets !== undefined) {
       search.set('minSets', String(params.minSets));
+    }
+    if (params?.timeZone) {
+      search.set('timeZone', params.timeZone);
     }
     const qs = search.toString();
     return request<WeeklyVolumeResponse>(
