@@ -14,6 +14,8 @@ import type {
   SessionResponse,
   SessionSummaryResponse,
   StartSessionRequest,
+  UpdateExerciseRequest,
+  UpdateWorkoutDayRequest,
   WeeklyVolumeResponse,
   WorkoutDayLastSessionResponse,
   WorkoutDayResponse,
@@ -114,6 +116,16 @@ export const api = {
     });
   },
 
+  updateWorkoutDay(
+    workoutDayId: number,
+    payload: UpdateWorkoutDayRequest,
+  ): Promise<WorkoutDayResponse> {
+    return request<WorkoutDayResponse>(`/api/v1/workout-days/${workoutDayId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  },
+
   getWorkoutDayLastSession(
     workoutDayId: number,
   ): Promise<WorkoutDayLastSessionResponse> {
@@ -129,6 +141,16 @@ export const api = {
   createExercise(payload: CreateExerciseRequest): Promise<ExerciseResponse> {
     return request<ExerciseResponse>('/api/v1/exercises', {
       method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  updateExercise(
+    exerciseId: number,
+    payload: UpdateExerciseRequest,
+  ): Promise<ExerciseResponse> {
+    return request<ExerciseResponse>(`/api/v1/exercises/${exerciseId}`, {
+      method: 'PATCH',
       body: JSON.stringify(payload),
     });
   },

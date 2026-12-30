@@ -11,11 +11,17 @@ import { ApiError, api } from '../api/client';
 import type {
   ExerciseCatalogItemResponse,
   ExerciseLastSessionResponse,
+  ExerciseResponse,
   LogSetRequest,
   SessionDetailResponse,
   SessionSetDetailResponse,
   SessionSummaryResponse,
+  WorkoutDayResponse,
 } from '../api/types';
+import {
+  EditExerciseModal,
+  type EditableExercise,
+} from '../components/EditExerciseModal';
 import { ErrorBanner } from '../components/ErrorBanner';
 import {
   ExerciseLoggerCard,
@@ -62,6 +68,19 @@ export function ActiveSessionPage() {
   const [catalogExercises, setCatalogExercises] = useState<
     ExerciseCatalogItemResponse[]
   >([]);
+
+  // Mid-session Edit Exercise modal state
+  const [editingExercise, setEditingExercise] =
+    useState<EditableExercise | null>(null);
+  const [editExerciseFocusNotes, setEditExerciseFocusNotes] = useState(false);
+  const [workoutDays, setWorkoutDays] = useState<WorkoutDayResponse[]>([]);
+  const [workoutDaysLoading, setWorkoutDaysLoading] = useState(false);
+  const [exerciseDayOverrides, setExerciseDayOverrides] = useState<
+    Record<number, number>
+  >({});
+  const [archivedExerciseIds, setArchivedExerciseIds] = useState<Set<number>>(
+    () => new Set(),
+  );
 
   // Complete / Abandon / Summary modal state
   const [modalMode, setModalMode] = useState<SessionModalMode>(null);
@@ -111,6 +130,8 @@ export function ActiveSessionPage() {
     try {
       const detail = await api.getSessionDetail(sessionId);
       setSession(detail);
+      setExerciseDayOverrides({});
+      setArchivedExerciseIds(new Set());
       if (detail.status !== 'IN_PROGRESS') {
         clearPrMetadata(sessionId);
         setPrMetadata({});
@@ -173,12 +194,16 @@ export function ActiveSessionPage() {
             prev.map((ex) => {
               const cat = catalogById.get(ex.id);
               if (!cat) {
-                return ex;
+                return {
+                  ...ex,
+                  isArchived: true,
+                };
               }
               daysToFetch.add(cat.workoutDayId);
               return {
                 ...ex,
                 defaultNotes: cat.defaultNotes,
+                homeWorkoutDayId: cat.workoutDayId,
                 homeWorkoutDayName: cat.workoutDayName,
               };
             }),
@@ -243,11 +268,38 @@ export function ActiveSessionPage() {
       lastPerformedAt: ex.lastPerformedAt,
       lastSessionSets: ex.sets,
       isOffDay: false,
+      homeWorkoutDayId:
+        exerciseDayOverrides[ex.id] ?? session?.workoutDayId ?? null,
+      isArchived: archivedExerciseIds.has(ex.id),
     }));
     const primaryIds = new Set(primary.map((e) => e.id));
-    const extras = extraExercises.filter((e) => !primaryIds.has(e.id));
+    const extras = extraExercises
+      .filter((e) => !primaryIds.has(e.id))
+      .map((ex) => ({
+        ...ex,
+        homeWorkoutDayId:
+          exerciseDayOverrides[ex.id] ?? ex.homeWorkoutDayId ?? null,
+        isArchived: ex.isArchived || archivedExerciseIds.has(ex.id),
+      }));
     return [...primary, ...extras];
-  }, [templateExercises, extraExercises]);
+  }, [
+    templateExercises,
+    extraExercises,
+    exerciseDayOverrides,
+    archivedExerciseIds,
+    session?.workoutDayId,
+  ]);
+
+  const muscleGroupSuggestions = useMemo(() => {
+    const merged = new Set<string>();
+    for (const ex of catalogExercises) {
+      merged.add(ex.muscleGroup);
+    }
+    for (const ex of loggerExercises) {
+      merged.add(ex.muscleGroup);
+    }
+    return Array.from(merged).sort((a, b) => a.localeCompare(b));
+  }, [catalogExercises, loggerExercises]);
 
   const existingExerciseIds = useMemo(
     () => new Set(loggerExercises.map((e) => e.id)),
@@ -307,10 +359,142 @@ export function ActiveSessionPage() {
         lastPerformedAt: null,
         lastSessionSets: [],
         isOffDay: true,
+        homeWorkoutDayId: ex.workoutDayId,
         homeWorkoutDayName: ex.workoutDayName,
       },
     ]);
     void hydrateBenchmarksForOffDay(ex.id, ex.workoutDayId);
+  }
+
+  function handleOpenEditExercise(
+    exercise: LoggerExercise,
+    options?: { focusNotes?: boolean },
+  ) {
+    setEditingExercise({
+      id: exercise.id,
+      workoutDayId: exercise.homeWorkoutDayId ?? null,
+      name: exercise.name,
+      muscleGroup: exercise.muscleGroup,
+      equipmentType: exercise.equipmentType,
+      defaultNotes: exercise.defaultNotes,
+    });
+    setEditExerciseFocusNotes(Boolean(options?.focusNotes));
+
+    if (workoutDays.length === 0 && !workoutDaysLoading) {
+      setWorkoutDaysLoading(true);
+      void api
+        .getWorkoutDays()
+        .then((days) => setWorkoutDays(days))
+        .catch(() => {
+          // Non-blocking: editing notes/details still works without day dropdown
+        })
+        .finally(() => setWorkoutDaysLoading(false));
+    }
+
+    if (catalogExercises.length === 0) {
+      void api
+        .listExercises()
+        .then((items) => setCatalogExercises(items))
+        .catch(() => {
+          // Non-blocking: muscle group suggestions remain optional
+        });
+    }
+  }
+
+  function handleExerciseUpdated(updated: ExerciseResponse) {
+    const newDayName = workoutDays.find(
+      (d) => d.id === updated.workoutDayId,
+    )?.name;
+
+    // Update in-place so ExerciseLoggerCard state (unsaved inputs) & RestTimerBar never reset
+    setExerciseDayOverrides((prev) => ({
+      ...prev,
+      [updated.id]: updated.workoutDayId,
+    }));
+
+    setTemplateExercises((prev) =>
+      prev.map((ex) =>
+        ex.id === updated.id
+          ? {
+              ...ex,
+              name: updated.name,
+              muscleGroup: updated.muscleGroup,
+              equipmentType: updated.equipmentType,
+              defaultNotes: updated.defaultNotes,
+            }
+          : ex,
+      ),
+    );
+
+    setExtraExercises((prev) =>
+      prev.map((ex) =>
+        ex.id === updated.id
+          ? {
+              ...ex,
+              name: updated.name,
+              muscleGroup: updated.muscleGroup,
+              equipmentType: updated.equipmentType,
+              defaultNotes: updated.defaultNotes,
+              homeWorkoutDayId: updated.workoutDayId,
+              homeWorkoutDayName: newDayName ?? ex.homeWorkoutDayName,
+            }
+          : ex,
+      ),
+    );
+
+    setCatalogExercises((prev) =>
+      prev.map((item) =>
+        item.id === updated.id
+          ? {
+              ...item,
+              workoutDayId: updated.workoutDayId,
+              workoutDayName: newDayName ?? item.workoutDayName,
+              name: updated.name,
+              muscleGroup: updated.muscleGroup,
+              equipmentType: updated.equipmentType,
+              defaultNotes: updated.defaultNotes,
+              isActive: updated.isActive,
+            }
+          : item,
+      ),
+    );
+
+    setSession((prev) =>
+      prev
+        ? {
+            ...prev,
+            sets: prev.sets.map((s) =>
+              s.exerciseId === updated.id
+                ? {
+                    ...s,
+                    exerciseName: updated.name,
+                    muscleGroup: updated.muscleGroup,
+                    equipmentType: updated.equipmentType,
+                  }
+                : s,
+            ),
+          }
+        : prev,
+    );
+  }
+
+  function handleExerciseArchived(archived: ExerciseResponse) {
+    // Immediately hide from Off-Day Exercise Picker
+    setCatalogExercises((prev) => prev.filter((item) => item.id !== archived.id));
+
+    const hasLoggedSets = (setsByExercise.get(archived.id)?.length ?? 0) > 0;
+    if (hasLoggedSets) {
+      // Keep card mounted in read-only mode so logged sets remain visible/undoable
+      setArchivedExerciseIds((prev) => {
+        const next = new Set(prev);
+        next.add(archived.id);
+        return next;
+      });
+    } else {
+      // Remove card cleanly without unmounting sibling cards or RestTimerBar
+      setTemplateExercises((prev) => prev.filter((ex) => ex.id !== archived.id));
+      setExtraExercises((prev) => prev.filter((ex) => ex.id !== archived.id));
+    }
   }
 
   async function handleLogSet(
@@ -609,6 +793,7 @@ export function ActiveSessionPage() {
                     deletingSetId={deletingSetId}
                     onLogSet={(payload) => handleLogSet(exercise, payload)}
                     onDeleteSet={handleDeleteSet}
+                    onEdit={(opts) => handleOpenEditExercise(exercise, opts)}
                     onViewHistory={() =>
                       navigate(
                         `/history?exerciseId=${exercise.id}&fromSession=${session.id}`,
@@ -642,6 +827,21 @@ export function ActiveSessionPage() {
         existingExerciseIds={existingExerciseIds}
         onClose={() => setPickerOpen(false)}
         onSelect={handleAddOffDayExercise}
+      />
+
+      <EditExerciseModal
+        open={editingExercise !== null}
+        exercise={editingExercise}
+        workoutDays={workoutDays}
+        workoutDaysLoading={workoutDaysLoading}
+        muscleGroupSuggestions={muscleGroupSuggestions}
+        focusNotes={editExerciseFocusNotes}
+        onClose={() => {
+          setEditingExercise(null);
+          setEditExerciseFocusNotes(false);
+        }}
+        onUpdated={handleExerciseUpdated}
+        onArchived={handleExerciseArchived}
       />
 
       <SessionActionModal

@@ -20,6 +20,7 @@ export interface WorkoutDayResponse {
   id: number;
   name: string;
   rotationOrder: number;
+  isActive: boolean;
 }
 
 export interface ActiveSessionSummaryResponse {
@@ -153,12 +154,28 @@ export interface CreateWorkoutDayRequest {
   rotationOrder: number;
 }
 
+export interface UpdateWorkoutDayRequest {
+  name?: string;
+  rotationOrder?: number;
+  isActive?: boolean;
+}
+
 export interface CreateExerciseRequest {
   workoutDayId: number;
   name: string;
   muscleGroup: string;
   equipmentType: EquipmentType;
   defaultNotes?: string | null;
+}
+
+export interface UpdateExerciseRequest {
+  workoutDayId?: number;
+  name?: string;
+  muscleGroup?: string;
+  equipmentType?: EquipmentType;
+  /** Omit to preserve existing notes; send empty string `""` to clear to NULL. */
+  defaultNotes?: string;
+  isActive?: boolean;
 }
 
 export interface ExerciseResponse {
