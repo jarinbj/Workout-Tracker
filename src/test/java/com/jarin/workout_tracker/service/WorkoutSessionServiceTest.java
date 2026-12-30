@@ -13,8 +13,10 @@ import com.jarin.workout_tracker.domain.SessionSetDetail;
 import com.jarin.workout_tracker.domain.SessionStats;
 import com.jarin.workout_tracker.domain.SessionStatus;
 import com.jarin.workout_tracker.domain.SessionSummary;
+import com.jarin.workout_tracker.domain.WorkoutDay;
 import com.jarin.workout_tracker.domain.WorkoutSession;
 import com.jarin.workout_tracker.exception.DuplicateResourceException;
+import com.jarin.workout_tracker.exception.InvalidRequestException;
 import com.jarin.workout_tracker.exception.InvalidSessionStateException;
 import com.jarin.workout_tracker.exception.ResourceNotFoundException;
 import com.jarin.workout_tracker.repository.ExerciseRepository;
@@ -69,50 +71,72 @@ class WorkoutSessionServiceTest {
     // --- startSession ---
 
     @Test
-    void startSession_validActiveDay_trimsNotesAndReturnsSession() {
+    void startSession_validActiveDay_locksDayTrimsNotesAndReturnsSession() {
         StartSessionRequest request = new StartSessionRequest(1L, "  Feeling strong  ");
+        WorkoutDay activeDay = activeDay(1L);
         WorkoutSession expected = new WorkoutSession(
                 10L, 1L, SessionStatus.IN_PROGRESS, START_TIME, null, "Feeling strong"
         );
 
-        when(workoutDayRepository.existsActiveById(1L)).thenReturn(true);
+        when(workoutDayRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(activeDay));
         when(workoutSessionRepository.createSession(1L, "Feeling strong")).thenReturn(expected);
 
         WorkoutSession result = workoutSessionService.startSession(request);
 
         assertEquals(expected, result);
+        verify(workoutDayRepository).findByIdForUpdate(1L);
         verify(workoutSessionRepository).createSession(1L, "Feeling strong");
     }
 
     @Test
     void startSession_blankNotes_normalizesToNull() {
         StartSessionRequest request = new StartSessionRequest(1L, "   ");
+        WorkoutDay activeDay = activeDay(1L);
         WorkoutSession expected = new WorkoutSession(
                 10L, 1L, SessionStatus.IN_PROGRESS, START_TIME, null, null
         );
 
-        when(workoutDayRepository.existsActiveById(1L)).thenReturn(true);
+        when(workoutDayRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(activeDay));
         when(workoutSessionRepository.createSession(1L, null)).thenReturn(expected);
 
         WorkoutSession result = workoutSessionService.startSession(request);
 
         assertNull(result.notes());
+        verify(workoutDayRepository).findByIdForUpdate(1L);
         verify(workoutSessionRepository).createSession(1L, null);
     }
 
     @Test
-    void startSession_missingOrInactiveDay_throwsResourceNotFound() {
+    void startSession_missingDay_throwsResourceNotFound() {
         StartSessionRequest request = new StartSessionRequest(99L, null);
-        when(workoutDayRepository.existsActiveById(99L)).thenReturn(false);
+        when(workoutDayRepository.findByIdForUpdate(99L)).thenReturn(Optional.empty());
 
-        assertThrows(ResourceNotFoundException.class, () -> workoutSessionService.startSession(request));
+        ResourceNotFoundException ex = assertThrows(
+                ResourceNotFoundException.class,
+                () -> workoutSessionService.startSession(request)
+        );
+        assertEquals("Workout day not found for id: 99", ex.getMessage());
+        verify(workoutSessionRepository, never()).createSession(anyLong(), any());
+    }
+
+    @Test
+    void startSession_inactiveDay_throwsResourceNotFound() {
+        StartSessionRequest request = new StartSessionRequest(5L, null);
+        WorkoutDay archivedDay = new WorkoutDay(5L, "Cardio & Core", 5, false);
+        when(workoutDayRepository.findByIdForUpdate(5L)).thenReturn(Optional.of(archivedDay));
+
+        ResourceNotFoundException ex = assertThrows(
+                ResourceNotFoundException.class,
+                () -> workoutSessionService.startSession(request)
+        );
+        assertEquals("Workout day not found for id: 5", ex.getMessage());
         verify(workoutSessionRepository, never()).createSession(anyLong(), any());
     }
 
     @Test
     void startSession_activeSessionExists_throwsInvalidSessionState() {
         StartSessionRequest request = new StartSessionRequest(1L, null);
-        when(workoutDayRepository.existsActiveById(1L)).thenReturn(true);
+        when(workoutDayRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(activeDay(1L)));
         when(workoutSessionRepository.createSession(1L, null))
                 .thenThrow(new DuplicateKeyException("idx_one_active_session"));
 
@@ -122,14 +146,33 @@ class WorkoutSessionServiceTest {
     // --- logSet ---
 
     @Test
-    void logSet_omittedSetNumber_autoIncrementsAndFlagsPrTrue() {
+    void logSet_allNullMetrics_throwsInvalidRequestBeforeLockingSession() {
+        LogSetRequest request = new LogSetRequest(5L, null, null, null, null);
+
+        assertThrows(InvalidRequestException.class, () -> workoutSessionService.logSet(10L, request));
+        verify(workoutSessionRepository, never()).findByIdForUpdate(anyLong());
+        verify(exerciseRepository, never()).existsActiveById(anyLong());
+        verify(exerciseSetRepository, never()).createSet(anyLong(), anyLong(), anyInt(), any(), any(), any());
+    }
+
+    @Test
+    void logSet_weightOnlyWithoutRepsOrDuration_throwsInvalidRequestBeforeLockingSession() {
+        LogSetRequest request = new LogSetRequest(5L, null, new BigDecimal("135.00"), null, null);
+
+        assertThrows(InvalidRequestException.class, () -> workoutSessionService.logSet(10L, request));
+        verify(workoutSessionRepository, never()).findByIdForUpdate(anyLong());
+        verify(exerciseSetRepository, never()).createSet(anyLong(), anyLong(), anyInt(), any(), any(), any());
+    }
+
+    @Test
+    void logSet_omittedSetNumber_locksSessionAutoIncrementsAndFlagsPrTrue() {
         WorkoutSession activeSession = activeSession(10L, 1L);
         LogSetRequest request = new LogSetRequest(5L, null, new BigDecimal("105.00"), 10, null);
         ExerciseSet savedSet = new ExerciseSet(
                 100L, 10L, 5L, 2, new BigDecimal("105.00"), 10, null, START_TIME
         );
 
-        when(workoutSessionRepository.findById(10L)).thenReturn(Optional.of(activeSession));
+        when(workoutSessionRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(activeSession));
         when(exerciseRepository.existsActiveById(5L)).thenReturn(true);
         when(exerciseSetRepository.findNextSetNumber(10L, 5L)).thenReturn(2);
         when(exerciseSetRepository.findRunningPrE1rm(5L)).thenReturn(Optional.of(new BigDecimal("133.33")));
@@ -141,7 +184,29 @@ class WorkoutSessionServiceTest {
         assertEquals(savedSet, result.set());
         assertTrue(result.isPersonalRecord());
         assertEquals(new BigDecimal("140.00"), result.calculated1RM());
+        verify(workoutSessionRepository).findByIdForUpdate(10L);
         verify(exerciseSetRepository).findNextSetNumber(10L, 5L);
+    }
+
+    @Test
+    void logSet_singleDivisionEpleyHalfCentBoundary_roundsHalfUpWithoutDrift() {
+        // 200.25 * (30 + 7) / 30 = 7409.25 / 30 = 246.975 -> 246.98 (HALF_UP)
+        WorkoutSession activeSession = activeSession(10L, 1L);
+        LogSetRequest request = new LogSetRequest(5L, 1, new BigDecimal("200.25"), 7, null);
+        ExerciseSet savedSet = new ExerciseSet(
+                105L, 10L, 5L, 1, new BigDecimal("200.25"), 7, null, START_TIME
+        );
+
+        when(workoutSessionRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(activeSession));
+        when(exerciseRepository.existsActiveById(5L)).thenReturn(true);
+        when(exerciseSetRepository.findRunningPrE1rm(5L)).thenReturn(Optional.of(new BigDecimal("246.97")));
+        when(exerciseSetRepository.createSet(10L, 5L, 1, new BigDecimal("200.25"), 7, null))
+                .thenReturn(savedSet);
+
+        LoggedSetResult result = workoutSessionService.logSet(10L, request);
+
+        assertEquals(new BigDecimal("246.98"), result.calculated1RM());
+        assertTrue(result.isPersonalRecord());
     }
 
     @Test
@@ -152,7 +217,7 @@ class WorkoutSessionServiceTest {
                 101L, 10L, 5L, 3, new BigDecimal("100.00"), 10, null, START_TIME
         );
 
-        when(workoutSessionRepository.findById(10L)).thenReturn(Optional.of(activeSession));
+        when(workoutSessionRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(activeSession));
         when(exerciseRepository.existsActiveById(5L)).thenReturn(true);
         when(exerciseSetRepository.findRunningPrE1rm(5L)).thenReturn(Optional.of(new BigDecimal("133.33")));
         when(exerciseSetRepository.createSet(10L, 5L, 3, new BigDecimal("100.00"), 10, null))
@@ -173,7 +238,7 @@ class WorkoutSessionServiceTest {
                 102L, 10L, 5L, 1, new BigDecimal("200.00"), 1, null, START_TIME
         );
 
-        when(workoutSessionRepository.findById(10L)).thenReturn(Optional.of(activeSession));
+        when(workoutSessionRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(activeSession));
         when(exerciseRepository.existsActiveById(5L)).thenReturn(true);
         when(exerciseSetRepository.findRunningPrE1rm(5L)).thenReturn(Optional.empty());
         when(exerciseSetRepository.createSet(10L, 5L, 1, new BigDecimal("200.00"), 1, null))
@@ -193,7 +258,7 @@ class WorkoutSessionServiceTest {
                 103L, 10L, 24L, 1, null, null, 1200, START_TIME
         );
 
-        when(workoutSessionRepository.findById(10L)).thenReturn(Optional.of(activeSession));
+        when(workoutSessionRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(activeSession));
         when(exerciseRepository.existsActiveById(24L)).thenReturn(true);
         when(exerciseSetRepository.findNextSetNumber(10L, 24L)).thenReturn(1);
         when(exerciseSetRepository.createSet(10L, 24L, 1, null, null, 1200)).thenReturn(savedSet);
@@ -214,7 +279,7 @@ class WorkoutSessionServiceTest {
                 104L, 10L, 20L, 1, new BigDecimal("80.00"), 12, null, START_TIME
         );
 
-        when(workoutSessionRepository.findById(10L)).thenReturn(Optional.of(activeSession));
+        when(workoutSessionRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(activeSession));
         when(exerciseRepository.existsActiveById(20L)).thenReturn(true);
         when(exerciseSetRepository.findNextSetNumber(10L, 20L)).thenReturn(1);
         when(exerciseSetRepository.findRunningPrE1rm(20L)).thenReturn(Optional.empty());
@@ -230,7 +295,7 @@ class WorkoutSessionServiceTest {
     @Test
     void logSet_missingSession_throwsResourceNotFound() {
         LogSetRequest request = new LogSetRequest(5L, 1, new BigDecimal("100.00"), 8, null);
-        when(workoutSessionRepository.findById(999L)).thenReturn(Optional.empty());
+        when(workoutSessionRepository.findByIdForUpdate(999L)).thenReturn(Optional.empty());
 
         assertThrows(ResourceNotFoundException.class, () -> workoutSessionService.logSet(999L, request));
         verify(exerciseSetRepository, never()).createSet(anyLong(), anyLong(), anyInt(), any(), any(), any());
@@ -242,7 +307,7 @@ class WorkoutSessionServiceTest {
                 10L, 1L, SessionStatus.COMPLETED, START_TIME, COMPLETE_TIME, null
         );
         LogSetRequest request = new LogSetRequest(5L, 1, new BigDecimal("100.00"), 8, null);
-        when(workoutSessionRepository.findById(10L)).thenReturn(Optional.of(completed));
+        when(workoutSessionRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(completed));
 
         assertThrows(InvalidSessionStateException.class, () -> workoutSessionService.logSet(10L, request));
         verify(exerciseSetRepository, never()).createSet(anyLong(), anyLong(), anyInt(), any(), any(), any());
@@ -253,7 +318,7 @@ class WorkoutSessionServiceTest {
         WorkoutSession activeSession = activeSession(10L, 1L);
         LogSetRequest request = new LogSetRequest(999L, 1, new BigDecimal("100.00"), 8, null);
 
-        when(workoutSessionRepository.findById(10L)).thenReturn(Optional.of(activeSession));
+        when(workoutSessionRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(activeSession));
         when(exerciseRepository.existsActiveById(999L)).thenReturn(false);
 
         assertThrows(ResourceNotFoundException.class, () -> workoutSessionService.logSet(10L, request));
@@ -265,7 +330,7 @@ class WorkoutSessionServiceTest {
         WorkoutSession activeSession = activeSession(10L, 1L);
         LogSetRequest request = new LogSetRequest(5L, 1, new BigDecimal("100.00"), 8, null);
 
-        when(workoutSessionRepository.findById(10L)).thenReturn(Optional.of(activeSession));
+        when(workoutSessionRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(activeSession));
         when(exerciseRepository.existsActiveById(5L)).thenReturn(true);
         when(exerciseSetRepository.findRunningPrE1rm(5L)).thenReturn(Optional.empty());
         when(exerciseSetRepository.createSet(10L, 5L, 1, new BigDecimal("100.00"), 8, null))
@@ -532,5 +597,9 @@ class WorkoutSessionServiceTest {
 
     private WorkoutSession activeSession(Long id, Long workoutDayId) {
         return new WorkoutSession(id, workoutDayId, SessionStatus.IN_PROGRESS, START_TIME, null, null);
+    }
+
+    private WorkoutDay activeDay(Long id) {
+        return new WorkoutDay(id, "Chest & Triceps", 1, true);
     }
 }

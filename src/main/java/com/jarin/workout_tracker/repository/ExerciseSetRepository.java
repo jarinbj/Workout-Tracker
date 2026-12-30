@@ -35,18 +35,18 @@ public class ExerciseSetRepository {
     public Optional<BigDecimal> findRunningPrE1rm(Long exerciseId)
     {
         String sql = """
-                SELECT ROUND(MAX(CASE WHEN es.reps = 1 THEN es.weight_lbs ELSE es.weight_lbs * (1 + es.reps / 30.0) END),2)
+                SELECT ROUND(MAX(CASE WHEN es.reps = 1 THEN es.weight_lbs ELSE es.weight_lbs * (30 + es.reps) / 30.0 END), 2)
                 FROM exercise_sets es
-                JOIN workout_sessions ws on ws.id = es.session_id
+                JOIN workout_sessions ws ON ws.id = es.session_id
                 WHERE es.exercise_id = :exerciseId
-                AND es.weight_lbs IS NOT NULL
-                AND es.weight_lbs > 0
-                AND es.reps IS NOT NULL
-                AND ws.status IN ('COMPLETED', 'IN_PROGRESS')
+                  AND es.weight_lbs IS NOT NULL
+                  AND es.weight_lbs > 0
+                  AND es.reps IS NOT NULL
+                  AND ws.status IN ('COMPLETED', 'IN_PROGRESS')
                 HAVING COUNT(*) FILTER (WHERE ws.status = 'COMPLETED') > 0
                 """;
         return jdbcClient.sql(sql)
-                .param("exerciseId",exerciseId)
+                .param("exerciseId", exerciseId)
                 .query(BigDecimal.class)
                 .optional();
     }

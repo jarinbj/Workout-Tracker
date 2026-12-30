@@ -36,33 +36,36 @@ public class ExerciseService {
         this.exerciseSetRepository = exerciseSetRepository;
     }
 
-    public Exercise createExercise(            Long workoutDayId,
-                                               String name,
-                                               String muscleGroup,
-                                               EquipmentType equipmentType,
-                                               String defaultNotes)
-    {
-        name = (name == null) ? null : name.trim();
-        muscleGroup = (muscleGroup == null) ? null : muscleGroup.trim();
-        defaultNotes = normalizeOptionalNotes(defaultNotes);
-
-        if(name != null && name.isBlank())
-        {
-            name = null;
+    public Exercise createExercise(
+            Long workoutDayId,
+            String name,
+            String muscleGroup,
+            EquipmentType equipmentType,
+            String defaultNotes
+    ) {
+        if (workoutDayId == null || workoutDayId <= 0) {
+            throw new InvalidRequestException("Workout day id must be positive.");
         }
-        if(muscleGroup != null && muscleGroup.isBlank())
-        {
-            muscleGroup = null;
+        String normalizedName = requireNonBlank(name, "Exercise name");
+        String normalizedMuscleGroup = requireNonBlank(muscleGroup, "Muscle group");
+        if (equipmentType == null) {
+            throw new InvalidRequestException("Equipment type must not be null.");
         }
+        String normalizedNotes = normalizeOptionalNotes(defaultNotes);
 
-        if(!workoutDayRepository.existsActiveById(workoutDayId))
-        {
-            throw new ResourceNotFoundException("workout day not found for id: " + workoutDayId);
+        if (!workoutDayRepository.existsActiveById(workoutDayId)) {
+            throw new ResourceNotFoundException("Workout day not found for id: " + workoutDayId);
         }
         try {
-            return exerciseRepository.createExercise(workoutDayId, name, muscleGroup, equipmentType, defaultNotes);
+            return exerciseRepository.createExercise(
+                    workoutDayId,
+                    normalizedName,
+                    normalizedMuscleGroup,
+                    equipmentType,
+                    normalizedNotes
+            );
         } catch (DuplicateKeyException e) {
-            throw new DuplicateResourceException("Exercise " + name + " already exists for workout day id: " + workoutDayId);
+            throw new DuplicateResourceException("Exercise " + normalizedName + " already exists for workout day id: " + workoutDayId);
         }
     }
 
@@ -134,15 +137,18 @@ public class ExerciseService {
         return exerciseRepository.findAllActiveWithWorkoutDay();
     }
 
+    private String requireNonBlank(String value, String fieldLabel) {
+        if (value == null || value.isBlank()) {
+            throw new InvalidRequestException(fieldLabel + " must not be blank.");
+        }
+        return value.trim();
+    }
+
     private String normalizeRequiredField(String incoming, String existing, String fieldLabel) {
         if (incoming == null) {
             return existing;
         }
-        String trimmed = incoming.trim();
-        if (trimmed.isEmpty()) {
-            throw new InvalidRequestException(fieldLabel + " must not be blank.");
-        }
-        return trimmed;
+        return requireNonBlank(incoming, fieldLabel);
     }
 
     private String normalizeOptionalNotes(String notes) {

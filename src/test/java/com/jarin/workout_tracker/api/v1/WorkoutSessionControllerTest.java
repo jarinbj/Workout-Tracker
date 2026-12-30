@@ -1,12 +1,17 @@
 package com.jarin.workout_tracker.api.v1;
 
 import com.jarin.workout_tracker.api.v1.dto.AbandonSessionRequest;
+import com.jarin.workout_tracker.api.v1.dto.LogSetRequest;
+import com.jarin.workout_tracker.api.v1.dto.StartSessionRequest;
 import com.jarin.workout_tracker.domain.EquipmentType;
+import com.jarin.workout_tracker.domain.ExerciseSet;
+import com.jarin.workout_tracker.domain.LoggedSetResult;
 import com.jarin.workout_tracker.domain.SessionDetail;
 import com.jarin.workout_tracker.domain.SessionSetDetail;
 import com.jarin.workout_tracker.domain.SessionStatus;
 import com.jarin.workout_tracker.domain.WorkoutSession;
 import com.jarin.workout_tracker.exception.GlobalExceptionHandler;
+import com.jarin.workout_tracker.exception.InvalidRequestException;
 import com.jarin.workout_tracker.exception.InvalidSessionStateException;
 import com.jarin.workout_tracker.exception.ResourceNotFoundException;
 import com.jarin.workout_tracker.service.WorkoutSessionService;
@@ -232,6 +237,163 @@ class WorkoutSessionControllerTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.title").value("Invalid Session State"))
                 .andExpect(jsonPath("$.detail").value("Session is not in progress. Cannot abandon session: 10"));
+    }
+
+    @Test
+    void startSession_validRequest_returnsCreatedWithLocation() throws Exception {
+        StartSessionRequest request = new StartSessionRequest(1L, "Morning lift");
+        WorkoutSession created = new WorkoutSession(
+                10L, 1L, SessionStatus.IN_PROGRESS, STARTED_AT, null, "Morning lift"
+        );
+        when(workoutSessionService.startSession(request)).thenReturn(created);
+
+        mockMvc.perform(post("/api/v1/sessions")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "workoutDayId": 1,
+                                  "notes": "Morning lift"
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Location", containsString("/api/v1/sessions/10")))
+                .andExpect(jsonPath("$.id").value(10))
+                .andExpect(jsonPath("$.workoutDayId").value(1))
+                .andExpect(jsonPath("$.status").value("IN_PROGRESS"));
+
+        verify(workoutSessionService).startSession(request);
+    }
+
+    @Test
+    void startSession_nonPositiveWorkoutDayId_returnsBadRequestProblemDetail() throws Exception {
+        mockMvc.perform(post("/api/v1/sessions")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "workoutDayId": 0
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Validation Failed"))
+                .andExpect(jsonPath("$.errors.workoutDayId").exists());
+
+        verifyNoInteractions(workoutSessionService);
+    }
+
+    @Test
+    void startSession_unsupportedMediaType_returns415ProblemDetail() throws Exception {
+        mockMvc.perform(post("/api/v1/sessions")
+                        .contentType(MediaType.TEXT_PLAIN)
+                        .content("workoutDayId=1"))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(jsonPath("$.title").value("Unsupported Media Type"))
+                .andExpect(jsonPath("$.status").value(415))
+                .andExpect(jsonPath("$.detail").value(containsString("text/plain")));
+
+        verifyNoInteractions(workoutSessionService);
+    }
+
+    @Test
+    void logSet_validWeightedSet_returnsCreatedWithLocationAndPrFields() throws Exception {
+        LogSetRequest request = new LogSetRequest(5L, null, new BigDecimal("200.25"), 7, null);
+        ExerciseSet saved = new ExerciseSet(
+                100L, 10L, 5L, 1, new BigDecimal("200.25"), 7, null, STARTED_AT
+        );
+        when(workoutSessionService.logSet(10L, request))
+                .thenReturn(new LoggedSetResult(saved, true, new BigDecimal("246.98")));
+
+        mockMvc.perform(post("/api/v1/sessions/10/sets")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "exerciseId": 5,
+                                  "weightLbs": 200.25,
+                                  "reps": 7
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Location", containsString("/api/v1/sessions/10/sets/100")))
+                .andExpect(jsonPath("$.id").value(100))
+                .andExpect(jsonPath("$.weightLbs").value(200.25))
+                .andExpect(jsonPath("$.reps").value(7))
+                .andExpect(jsonPath("$.isPersonalRecord").value(true))
+                .andExpect(jsonPath("$.estimated1Rm").value(246.98));
+
+        verify(workoutSessionService).logSet(10L, request);
+    }
+
+    @Test
+    void logSet_weightExceedsNumeric62Max_returnsBadRequestProblemDetail() throws Exception {
+        mockMvc.perform(post("/api/v1/sessions/10/sets")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "exerciseId": 5,
+                                  "weightLbs": 10000,
+                                  "reps": 10
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Validation Failed"))
+                .andExpect(jsonPath("$.errors.weightLbs").exists());
+
+        verifyNoInteractions(workoutSessionService);
+    }
+
+    @Test
+    void logSet_weightExceedsTwoDecimalPlaces_returnsBadRequestProblemDetail() throws Exception {
+        mockMvc.perform(post("/api/v1/sessions/10/sets")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "exerciseId": 5,
+                                  "weightLbs": 100.125,
+                                  "reps": 10
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Validation Failed"))
+                .andExpect(jsonPath("$.errors.weightLbs").exists());
+
+        verifyNoInteractions(workoutSessionService);
+    }
+
+    @Test
+    void logSet_nonPositiveExerciseId_returnsBadRequestProblemDetail() throws Exception {
+        mockMvc.perform(post("/api/v1/sessions/10/sets")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "exerciseId": 0,
+                                  "weightLbs": 100,
+                                  "reps": 10
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Validation Failed"))
+                .andExpect(jsonPath("$.errors.exerciseId").exists());
+
+        verifyNoInteractions(workoutSessionService);
+    }
+
+    @Test
+    void logSet_allNullMetrics_returnsBadRequestProblemDetail() throws Exception {
+        LogSetRequest emptyMetrics = new LogSetRequest(5L, null, null, null, null);
+        when(workoutSessionService.logSet(10L, emptyMetrics))
+                .thenThrow(new InvalidRequestException("At least one of reps or durationSeconds must be provided."));
+
+        mockMvc.perform(post("/api/v1/sessions/10/sets")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "exerciseId": 5
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Invalid Request"))
+                .andExpect(jsonPath("$.detail").value("At least one of reps or durationSeconds must be provided."));
+
+        verify(workoutSessionService).logSet(10L, emptyMetrics);
     }
 
     @Test

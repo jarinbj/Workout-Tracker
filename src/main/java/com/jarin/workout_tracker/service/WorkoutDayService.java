@@ -44,6 +44,12 @@ public class WorkoutDayService {
     }
 
     public WorkoutDay createWorkoutDay(String name, int rotationOrder) {
+        if (name == null || name.isBlank()) {
+            throw new InvalidRequestException("Workout day name must not be blank.");
+        }
+        if (rotationOrder <= 0) {
+            throw new InvalidRequestException("Rotation order must be positive.");
+        }
         String trimmedName = name.trim();
         try {
             return workoutDayRepository.createWorkoutDay(trimmedName, rotationOrder);

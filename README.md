@@ -39,10 +39,12 @@ Designed to replace flat gym notes with durable workout history, sequential rota
 | `GET` | `/api/v1/health` | Liveness & PostgreSQL connectivity check (`200 UP` / `503 DOWN`) |
 | `GET` | `/api/v1/workout-days` | List active workout days in rotation order |
 | `POST` | `/api/v1/workout-days` | Add a new workout day to the rotation |
+| `PATCH` | `/api/v1/workout-days/{id}` | Edit a workout day or soft-archive/reactivate it |
 | `GET` | `/api/v1/workout-days/{id}/last-session` | Get last-time sets for every active machine on a workout day |
 | `GET` | `/api/v1/rotation/next` | Get the next scheduled workout day (or active session) with last-time benchmarks |
 | `GET` | `/api/v1/exercises` | List all active exercises across active workout days |
 | `POST` | `/api/v1/exercises` | Add a machine/exercise to a workout day |
+| `PATCH` | `/api/v1/exercises/{id}` | Edit machine settings (`defaultNotes`), move day, or soft-archive/reactivate an exercise |
 | `GET` | `/api/v1/exercises/{id}/history` | Chronological progression history with session-over-session `LAG()` deltas |
 | `POST` | `/api/v1/sessions` | Start a live `IN_PROGRESS` workout session |
 | `GET` | `/api/v1/sessions/{sessionId}` | Fetch session header and logged sets for mid-workout reload recovery |

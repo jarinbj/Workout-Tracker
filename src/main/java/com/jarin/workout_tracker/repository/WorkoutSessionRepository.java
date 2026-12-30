@@ -1,6 +1,7 @@
 package com.jarin.workout_tracker.repository;
 
 import com.jarin.workout_tracker.domain.SessionHeader;
+import com.jarin.workout_tracker.domain.SessionStatus;
 import com.jarin.workout_tracker.domain.WorkoutSession;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -74,31 +75,31 @@ public class WorkoutSessionRepository {
                 .optional();
     }
 
-    public Optional<WorkoutSession> completeSession(Long id, boolean updateNotes, String notes)
-    {
-        String sql = """
-                UPDATE workout_sessions set status = 'COMPLETED', completed_at = now(), notes = CASE WHEN :updateNotes THEN :notes ELSE notes END
-                WHERE id = :id
-                AND status = 'IN_PROGRESS'
-                RETURNING id, workout_day_id, status, started_at, completed_at, notes
-                """;
-        return jdbcClient.sql(sql)
-                .param("updateNotes", updateNotes)
-                .param("notes", notes)
-                .param("id", id)
-                .query(WorkoutSession.class)
-                .optional();
+    public Optional<WorkoutSession> completeSession(Long id, boolean updateNotes, String notes) {
+        return transitionActiveSessionStatus(id, SessionStatus.COMPLETED, updateNotes, notes);
     }
 
-    public Optional<WorkoutSession> abandonSession(Long id, boolean updateNotes, String notes)
-    {
+    public Optional<WorkoutSession> abandonSession(Long id, boolean updateNotes, String notes) {
+        return transitionActiveSessionStatus(id, SessionStatus.ABANDONED, updateNotes, notes);
+    }
+
+    private Optional<WorkoutSession> transitionActiveSessionStatus(
+            Long id,
+            SessionStatus targetStatus,
+            boolean updateNotes,
+            String notes
+    ) {
         String sql = """
-                UPDATE workout_sessions set status = 'ABANDONED', completed_at = now(), notes = CASE WHEN :updateNotes THEN :notes ELSE notes END
+                UPDATE workout_sessions
+                SET status = :targetStatus,
+                    completed_at = NOW(),
+                    notes = CASE WHEN :updateNotes THEN :notes ELSE notes END
                 WHERE id = :id
-                AND status = 'IN_PROGRESS'
+                  AND status = 'IN_PROGRESS'
                 RETURNING id, workout_day_id, status, started_at, completed_at, notes
                 """;
         return jdbcClient.sql(sql)
+                .param("targetStatus", targetStatus.name())
                 .param("updateNotes", updateNotes)
                 .param("notes", notes)
                 .param("id", id)

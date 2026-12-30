@@ -11,9 +11,12 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
+import org.springframework.validation.ObjectError;
 import org.springframework.validation.method.ParameterValidationResult;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
@@ -43,6 +46,15 @@ public class GlobalExceptionHandler {
                     : "Invalid value";
 
             // Only adds if the key isn't already in the map (keeps the first error)
+            errors.putIfAbsent(key, value);
+        }
+
+        for (ObjectError error : ex.getBindingResult().getGlobalErrors()) {
+            String key = error.getObjectName();
+            String value = (error.getDefaultMessage() != null)
+                    ? error.getDefaultMessage()
+                    : "Invalid value";
+
             errors.putIfAbsent(key, value);
         }
 
@@ -88,6 +100,28 @@ public class GlobalExceptionHandler {
         }
 
         problemDetail.setProperty("errors", errors);
+
+        return problemDetail;
+    }
+
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public ProblemDetail handleMissingServletRequestParameter(MissingServletRequestParameterException ex)
+    {
+        String detail = "Required parameter '" + ex.getParameterName() + "' is missing.";
+        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, detail);
+        problemDetail.setTitle("Missing Parameter");
+
+        return problemDetail;
+    }
+
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    public ProblemDetail handleMediaTypeNotSupported(HttpMediaTypeNotSupportedException ex)
+    {
+        String detail = (ex.getContentType() != null)
+                ? "Content type '" + ex.getContentType() + "' is not supported."
+                : "Content type is not supported.";
+        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(HttpStatus.UNSUPPORTED_MEDIA_TYPE, detail);
+        problemDetail.setTitle("Unsupported Media Type");
 
         return problemDetail;
     }
