@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Check, Loader2, Search, X } from 'lucide-react';
 import type { ExerciseCatalogItemResponse } from '../api/types';
 import { formatEquipmentLabel } from '../utils/format';
+import { useEscapeKey } from '../utils/useEscapeKey';
 
 interface OffDayExerciseModalProps {
   open: boolean;
@@ -41,6 +42,8 @@ export function OffDayExerciseModal({
     }
     return Array.from(map.entries());
   }, [exercises, query]);
+
+  useEscapeKey(open, onClose);
 
   if (!open) {
     return null;

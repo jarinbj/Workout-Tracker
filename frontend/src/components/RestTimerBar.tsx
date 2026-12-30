@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pause, Play, RotateCcw, Timer } from 'lucide-react';
 import { formatDuration } from '../utils/format';
 
@@ -21,6 +21,7 @@ export function RestTimerBar({
   const [pausedRemainingSec, setPausedRemainingSec] = useState<number>(90);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [finished, setFinished] = useState<boolean>(false);
+  const lastHandledTriggerRef = useRef<number>(triggerCount);
 
   const isRunning = endsAtMs !== null;
 
@@ -28,8 +29,12 @@ export function RestTimerBar({
     ? Math.max(0, Math.ceil((endsAtMs - nowMs) / 1000))
     : pausedRemainingSec;
 
-  // Auto-start when a new set is logged
+  // Auto-start only when triggerCount actually increments (new set logged)
   useEffect(() => {
+    if (triggerCount === lastHandledTriggerRef.current) {
+      return;
+    }
+    lastHandledTriggerRef.current = triggerCount;
     if (triggerCount > 0 && autoStart) {
       const now = Date.now();
       setNowMs(now);

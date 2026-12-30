@@ -251,7 +251,11 @@ export function WeeklyVolumePage() {
                 type="date"
                 aria-label="Jump to week containing date"
                 value={activeWeekStart ?? ''}
-                max={currentWeekStart ?? undefined}
+                max={
+                  currentWeekStart
+                    ? shiftIsoDate(currentWeekStart, 6)
+                    : undefined
+                }
                 onChange={(e) => handlePickDate(e.target.value)}
                 className="absolute inset-0 cursor-pointer opacity-0"
               />

@@ -72,7 +72,21 @@ export function formatRelativeDate(isoDate: string | null): string {
     return '';
   }
 
-  const diffDays = Math.floor((Date.now() - timestamp) / (1000 * 60 * 60 * 24));
+  const now = new Date();
+  const target = new Date(timestamp);
+  const todayUtcDay = Date.UTC(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate(),
+  );
+  const targetUtcDay = Date.UTC(
+    target.getFullYear(),
+    target.getMonth(),
+    target.getDate(),
+  );
+  const diffDays = Math.round(
+    (todayUtcDay - targetUtcDay) / (1000 * 60 * 60 * 24),
+  );
   if (diffDays <= 0) {
     return 'Today';
   }
@@ -86,7 +100,7 @@ export function formatRelativeDate(isoDate: string | null): string {
   return new Intl.DateTimeFormat(undefined, {
     month: 'short',
     day: 'numeric',
-  }).format(new Date(timestamp));
+  }).format(target);
 }
 
 export function formatEquipmentLabel(type: EquipmentType): string {

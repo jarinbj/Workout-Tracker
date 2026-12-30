@@ -8,6 +8,7 @@ import type {
   WorkoutDayResponse,
 } from '../api/types';
 import { EQUIPMENT_TYPES, formatEquipmentLabel } from '../utils/format';
+import { useEscapeKey } from '../utils/useEscapeKey';
 import { ErrorBanner } from './ErrorBanner';
 
 export interface EditableExercise {
@@ -94,11 +95,24 @@ export function EditExerciseModal({
     }
   }, [apiError]);
 
+  const busy = submitting || archiving;
+
+  function handleClose() {
+    if (busy) {
+      return;
+    }
+    setConfirmArchive(false);
+    setApiError(null);
+    setFieldErrors({});
+    onClose();
+  }
+
+  useEscapeKey(open && Boolean(exercise) && !busy, handleClose);
+
   if (!open || !exercise) {
     return null;
   }
 
-  const busy = submitting || archiving;
   const trimmedName = name.trim();
   const trimmedMuscle = muscleGroup.trim();
   const trimmedNotes = defaultNotes.trim();
@@ -130,16 +144,6 @@ export function EditExerciseModal({
         return next;
       });
     }
-  }
-
-  function handleClose() {
-    if (busy) {
-      return;
-    }
-    setConfirmArchive(false);
-    setApiError(null);
-    setFieldErrors({});
-    onClose();
   }
 
   async function handleSubmit(e: React.FormEvent) {

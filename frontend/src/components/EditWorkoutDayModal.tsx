@@ -5,6 +5,7 @@ import type {
   UpdateWorkoutDayRequest,
   WorkoutDayResponse,
 } from '../api/types';
+import { useEscapeKey } from '../utils/useEscapeKey';
 import { ErrorBanner } from './ErrorBanner';
 
 interface EditWorkoutDayModalProps {
@@ -50,11 +51,24 @@ export function EditWorkoutDayModal({
     }
   }, [apiError]);
 
+  const busy = submitting || archiving;
+
+  function handleClose() {
+    if (busy) {
+      return;
+    }
+    setConfirmArchive(false);
+    setApiError(null);
+    setFieldErrors({});
+    onClose();
+  }
+
+  useEscapeKey(open && Boolean(workoutDay) && !busy, handleClose);
+
   if (!open || !workoutDay) {
     return null;
   }
 
-  const busy = submitting || archiving;
   const trimmedName = name.trim();
   const parsedOrder = Number(rotationOrder);
   const hasChanges =
@@ -70,16 +84,6 @@ export function EditWorkoutDayModal({
         return next;
       });
     }
-  }
-
-  function handleClose() {
-    if (busy) {
-      return;
-    }
-    setConfirmArchive(false);
-    setApiError(null);
-    setFieldErrors({});
-    onClose();
   }
 
   async function handleSubmit(e: React.FormEvent) {

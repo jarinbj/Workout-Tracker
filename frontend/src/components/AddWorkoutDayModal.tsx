@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Loader2, Plus, X } from 'lucide-react';
 import { ApiError, api } from '../api/client';
 import type { WorkoutDayResponse } from '../api/types';
+import { useEscapeKey } from '../utils/useEscapeKey';
 import { ErrorBanner } from './ErrorBanner';
 
 interface AddWorkoutDayModalProps {
@@ -22,6 +23,7 @@ export function AddWorkoutDayModal({
   const [submitting, setSubmitting] = useState(false);
   const [apiError, setApiError] = useState<ApiError | Error | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const formRef = useRef<HTMLFormElement | null>(null);
 
   useEffect(() => {
     if (open) {
@@ -31,9 +33,11 @@ export function AddWorkoutDayModal({
     }
   }, [open, suggestedOrder]);
 
-  if (!open) {
-    return null;
-  }
+  useEffect(() => {
+    if (apiError) {
+      formRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, [apiError]);
 
   function handleClose() {
     if (submitting) {
@@ -43,6 +47,12 @@ export function AddWorkoutDayModal({
     setApiError(null);
     setFieldErrors({});
     onClose();
+  }
+
+  useEscapeKey(open && !submitting, handleClose);
+
+  if (!open) {
+    return null;
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -130,6 +140,7 @@ export function AddWorkoutDayModal({
         </div>
 
         <form
+          ref={formRef}
           onSubmit={(e) => void handleSubmit(e)}
           noValidate
           className="space-y-4 overflow-y-auto px-5 py-4"

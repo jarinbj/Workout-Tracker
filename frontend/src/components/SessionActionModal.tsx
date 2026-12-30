@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import type { SessionSummaryResponse } from '../api/types';
 import { formatVolume } from '../utils/format';
+import { useEscapeKey } from '../utils/useEscapeKey';
 
 export type SessionModalMode = 'complete' | 'abandon' | 'summary' | null;
 
@@ -45,6 +46,14 @@ export function SessionActionModal({
       setNotes(initialNotes);
     }
   }, [mode, initialNotes]);
+
+  useEscapeKey(mode !== null && !submitting, () => {
+    if (mode === 'summary') {
+      onDoneSummary();
+    } else {
+      onClose();
+    }
+  });
 
   if (!mode) {
     return null;

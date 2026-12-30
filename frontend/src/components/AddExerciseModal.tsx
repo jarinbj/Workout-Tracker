@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Loader2, Plus, X } from 'lucide-react';
 import { ApiError, api } from '../api/client';
 import type {
@@ -7,6 +7,7 @@ import type {
   WorkoutDayResponse,
 } from '../api/types';
 import { EQUIPMENT_TYPES, formatEquipmentLabel } from '../utils/format';
+import { useEscapeKey } from '../utils/useEscapeKey';
 import { ErrorBanner } from './ErrorBanner';
 
 interface AddExerciseModalProps {
@@ -35,6 +36,7 @@ export function AddExerciseModal({
   const [submitting, setSubmitting] = useState(false);
   const [apiError, setApiError] = useState<ApiError | Error | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const formRef = useRef<HTMLFormElement | null>(null);
 
   useEffect(() => {
     if (!open) {
@@ -46,6 +48,27 @@ export function AddExerciseModal({
     setApiError(null);
     setFieldErrors({});
   }, [open, defaultWorkoutDayId, workoutDays]);
+
+  useEffect(() => {
+    if (apiError) {
+      formRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, [apiError]);
+
+  function handleClose() {
+    if (submitting) {
+      return;
+    }
+    setName('');
+    setMuscleGroup('');
+    setEquipmentType('MACHINE');
+    setDefaultNotes('');
+    setApiError(null);
+    setFieldErrors({});
+    onClose();
+  }
+
+  useEscapeKey(open && !submitting, handleClose);
 
   if (!open) {
     return null;
@@ -59,19 +82,6 @@ export function AddExerciseModal({
         return next;
       });
     }
-  }
-
-  function handleClose() {
-    if (submitting) {
-      return;
-    }
-    setName('');
-    setMuscleGroup('');
-    setEquipmentType('MACHINE');
-    setDefaultNotes('');
-    setApiError(null);
-    setFieldErrors({});
-    onClose();
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -168,6 +178,7 @@ export function AddExerciseModal({
         </div>
 
         <form
+          ref={formRef}
           onSubmit={(e) => void handleSubmit(e)}
           noValidate
           className="space-y-4 overflow-y-auto px-5 py-4"
