@@ -42,7 +42,14 @@ public class ExerciseRepository {
 
     public boolean existsActiveById(Long id) {
         String sql = """
-                SELECT EXISTS (SELECT 1 FROM exercises WHERE id = :id AND is_active = TRUE)
+                SELECT EXISTS (
+                    SELECT 1
+                    FROM exercises e
+                    JOIN workout_days wd ON wd.id = e.workout_day_id
+                    WHERE e.id = :id
+                      AND e.is_active = TRUE
+                      AND wd.is_active = TRUE
+                )
                 """;
         return jdbcClient.sql(sql)
                 .param("id", id)

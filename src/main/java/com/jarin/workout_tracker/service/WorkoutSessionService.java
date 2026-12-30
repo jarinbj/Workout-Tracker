@@ -6,6 +6,7 @@ import com.jarin.workout_tracker.api.v1.dto.LogSetRequest;
 import com.jarin.workout_tracker.api.v1.dto.StartSessionRequest;
 import com.jarin.workout_tracker.domain.*;
 import com.jarin.workout_tracker.exception.DuplicateResourceException;
+import com.jarin.workout_tracker.exception.InvalidRequestException;
 import com.jarin.workout_tracker.exception.InvalidSessionStateException;
 import com.jarin.workout_tracker.exception.ResourceNotFoundException;
 import com.jarin.workout_tracker.repository.ExerciseRepository;
@@ -37,22 +38,26 @@ public class WorkoutSessionService {
         this.exerciseSetRepository = exerciseSetRepository;
     }
 
+    @Transactional
     public WorkoutSession startSession(StartSessionRequest request) {
-        if (!workoutDayRepository.existsActiveById(request.workoutDayId())) {
-            throw new ResourceNotFoundException("workout day not found for id: " + request.workoutDayId());
-        }
+        WorkoutDay workoutDay = workoutDayRepository.findByIdForUpdate(request.workoutDayId())
+                .filter(WorkoutDay::isActive)
+                .orElseThrow(() -> new ResourceNotFoundException("Workout day not found for id: " + request.workoutDayId()));
 
         String notes = normalizeNotes(request.notes());
         try {
-            return workoutSessionRepository.createSession(request.workoutDayId(), notes);
+            return workoutSessionRepository.createSession(workoutDay.id(), notes);
         } catch (DuplicateKeyException e) {
             throw new InvalidSessionStateException("An active workout session is already in progress.");
         }
-
     }
 
     @Transactional
     public LoggedSetResult logSet(Long sessionId, LogSetRequest request) {
+        if (request == null || !request.hasRequiredMetric()) {
+            throw new InvalidRequestException("At least one of reps or durationSeconds must be provided.");
+        }
+
         requireActiveSession(sessionId);
 
         if (!exerciseRepository.existsActiveById(request.exerciseId())) {
@@ -159,7 +164,7 @@ public class WorkoutSessionService {
     }
 
     private void requireActiveSession(Long sessionId) {
-        Optional<WorkoutSession> byIdOptional = workoutSessionRepository.findById(sessionId);
+        Optional<WorkoutSession> byIdOptional = workoutSessionRepository.findByIdForUpdate(sessionId);
 
         if (byIdOptional.isEmpty()) {
             throw new ResourceNotFoundException("Session not found for workout session id: " + sessionId);
@@ -172,17 +177,17 @@ public class WorkoutSessionService {
         }
     }
 
-    // match Postgres logic from repository
+    // match Postgres logic from repository: weight * (30 + reps) / 30
     private BigDecimal calculateE1rm(BigDecimal weightLbs, int reps)
     {
-        if(reps == 1)
+        if (reps == 1)
         {
             return weightLbs.setScale(2, RoundingMode.HALF_UP);
-
         }
 
-        BigDecimal epleyMultiplier = BigDecimal.ONE.add(BigDecimal.valueOf(reps).divide(BigDecimal.valueOf(30), 6, RoundingMode.HALF_UP));
-        return epleyMultiplier.multiply(weightLbs).setScale(2, RoundingMode.HALF_UP);
+        return weightLbs
+                .multiply(BigDecimal.valueOf(30L + reps))
+                .divide(BigDecimal.valueOf(30), 2, RoundingMode.HALF_UP);
     }
 
     private String formatSeconds(long totalSeconds) {

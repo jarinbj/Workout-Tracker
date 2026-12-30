@@ -132,6 +132,15 @@ class WorkoutDayServiceTest {
     }
 
     @Test
+    void createWorkoutDay_blankNameOrNonPositiveOrder_throwsInvalidRequest() {
+        assertThrows(InvalidRequestException.class, () -> workoutDayService.createWorkoutDay("   ", 1));
+        assertThrows(InvalidRequestException.class, () -> workoutDayService.createWorkoutDay(null, 1));
+        assertThrows(InvalidRequestException.class, () -> workoutDayService.createWorkoutDay("Push", 0));
+
+        verifyNoInteractions(workoutDayRepository);
+    }
+
+    @Test
     void updateWorkoutDay_partialUpdateTrimsNameAndPreservesOtherFields() {
         WorkoutDay existing = new WorkoutDay(1L, "Chest & Triceps", 1, true);
         WorkoutDay updated = new WorkoutDay(1L, "Push Day", 1, true);

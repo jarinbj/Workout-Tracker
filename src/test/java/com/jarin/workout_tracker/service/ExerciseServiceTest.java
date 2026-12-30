@@ -79,11 +79,28 @@ class ExerciseServiceTest {
     void missingOrInactiveWorkoutDay() {
         when(workoutDayRepository.existsActiveById(1L)).thenReturn(false);
 
-        assertThrows(ResourceNotFoundException.class, () -> exerciseService.createExercise(1L, "    test    ", " testing ", EquipmentType.BARBELL, "NOTES           "));
+        ResourceNotFoundException ex = assertThrows(
+                ResourceNotFoundException.class,
+                () -> exerciseService.createExercise(1L, "    test    ", " testing ", EquipmentType.BARBELL, "NOTES           ")
+        );
 
-
+        assertEquals("Workout day not found for id: 1", ex.getMessage());
         verify(workoutDayRepository).existsActiveById(1L);
         verifyNoInteractions(exerciseRepository);
+    }
+
+    @Test
+    void createExercise_blankRequiredFieldsOrInvalidArgs_throwsInvalidRequest() {
+        assertThrows(InvalidRequestException.class,
+                () -> exerciseService.createExercise(1L, "   ", "Chest", EquipmentType.MACHINE, null));
+        assertThrows(InvalidRequestException.class,
+                () -> exerciseService.createExercise(1L, "Chest Press", "  ", EquipmentType.MACHINE, null));
+        assertThrows(InvalidRequestException.class,
+                () -> exerciseService.createExercise(0L, "Chest Press", "Chest", EquipmentType.MACHINE, null));
+        assertThrows(InvalidRequestException.class,
+                () -> exerciseService.createExercise(1L, "Chest Press", "Chest", null, null));
+
+        verifyNoInteractions(workoutDayRepository, exerciseRepository);
     }
 
     @Test
