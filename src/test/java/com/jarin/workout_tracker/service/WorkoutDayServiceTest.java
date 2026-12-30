@@ -1,5 +1,6 @@
 package com.jarin.workout_tracker.service;
 
+import com.jarin.workout_tracker.api.v1.dto.UpdateWorkoutDayRequest;
 import com.jarin.workout_tracker.domain.EquipmentType;
 import com.jarin.workout_tracker.domain.Exercise;
 import com.jarin.workout_tracker.domain.ExerciseLastSession;
@@ -7,10 +8,13 @@ import com.jarin.workout_tracker.domain.LastCompletedExerciseSet;
 import com.jarin.workout_tracker.domain.WorkoutDay;
 import com.jarin.workout_tracker.domain.WorkoutDayLastSession;
 import com.jarin.workout_tracker.exception.DuplicateResourceException;
+import com.jarin.workout_tracker.exception.InvalidRequestException;
+import com.jarin.workout_tracker.exception.InvalidSessionStateException;
 import com.jarin.workout_tracker.exception.ResourceNotFoundException;
 import com.jarin.workout_tracker.repository.ExerciseRepository;
 import com.jarin.workout_tracker.repository.ExerciseSetRepository;
 import com.jarin.workout_tracker.repository.WorkoutDayRepository;
+import com.jarin.workout_tracker.repository.WorkoutSessionRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -24,9 +28,14 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -40,6 +49,8 @@ class WorkoutDayServiceTest {
     private ExerciseRepository exerciseRepository;
     @Mock
     private ExerciseSetRepository exerciseSetRepository;
+    @Mock
+    private WorkoutSessionRepository workoutSessionRepository;
 
     @InjectMocks
     private WorkoutDayService workoutDayService;
@@ -118,5 +129,111 @@ class WorkoutDayServiceTest {
         assertThrows(DuplicateResourceException.class,
                 () -> workoutDayService.createWorkoutDay("  Chest & Triceps  ", 1));
         verify(workoutDayRepository).createWorkoutDay("Chest & Triceps", 1);
+    }
+
+    @Test
+    void updateWorkoutDay_partialUpdateTrimsNameAndPreservesOtherFields() {
+        WorkoutDay existing = new WorkoutDay(1L, "Chest & Triceps", 1, true);
+        WorkoutDay updated = new WorkoutDay(1L, "Push Day", 1, true);
+
+        when(workoutDayRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(existing));
+        when(workoutDayRepository.updateWorkoutDay(1L, "Push Day", 1, true)).thenReturn(updated);
+
+        WorkoutDay actual = workoutDayService.updateWorkoutDay(
+                1L,
+                new UpdateWorkoutDayRequest("  Push Day  ", null, null)
+        );
+
+        assertEquals(updated, actual);
+        verifyNoInteractions(workoutSessionRepository);
+    }
+
+    @Test
+    void updateWorkoutDay_emptyPayload_throwsInvalidRequest() {
+        assertThrows(InvalidRequestException.class, () -> workoutDayService.updateWorkoutDay(
+                1L,
+                new UpdateWorkoutDayRequest(null, null, null)
+        ));
+
+        verifyNoInteractions(workoutDayRepository, workoutSessionRepository);
+    }
+
+    @Test
+    void updateWorkoutDay_missingWorkoutDay_throwsNotFound() {
+        when(workoutDayRepository.findByIdForUpdate(99L)).thenReturn(Optional.empty());
+
+        assertThrows(ResourceNotFoundException.class, () -> workoutDayService.updateWorkoutDay(
+                99L,
+                new UpdateWorkoutDayRequest("Legs", null, null)
+        ));
+
+        verify(workoutDayRepository).findByIdForUpdate(99L);
+        verifyNoInteractions(workoutSessionRepository);
+    }
+
+    @Test
+    void updateWorkoutDay_softArchiveWithoutActiveSession_succeeds() {
+        WorkoutDay existing = new WorkoutDay(5L, "Cardio & Core", 5, true);
+        WorkoutDay archived = new WorkoutDay(5L, "Cardio & Core", 5, false);
+
+        when(workoutDayRepository.findByIdForUpdate(5L)).thenReturn(Optional.of(existing));
+        when(workoutSessionRepository.existsActiveSessionForWorkoutDay(5L)).thenReturn(false);
+        when(workoutDayRepository.updateWorkoutDay(5L, "Cardio & Core", 5, false)).thenReturn(archived);
+
+        WorkoutDay actual = workoutDayService.updateWorkoutDay(
+                5L,
+                new UpdateWorkoutDayRequest(null, null, false)
+        );
+
+        assertFalse(actual.isActive());
+        verify(workoutSessionRepository).existsActiveSessionForWorkoutDay(5L);
+    }
+
+    @Test
+    void updateWorkoutDay_softArchiveWithActiveSession_throwsInvalidSessionState() {
+        WorkoutDay existing = new WorkoutDay(1L, "Chest & Triceps", 1, true);
+
+        when(workoutDayRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(existing));
+        when(workoutSessionRepository.existsActiveSessionForWorkoutDay(1L)).thenReturn(true);
+
+        assertThrows(InvalidSessionStateException.class, () -> workoutDayService.updateWorkoutDay(
+                1L,
+                new UpdateWorkoutDayRequest(null, null, false)
+        ));
+
+        verify(workoutSessionRepository).existsActiveSessionForWorkoutDay(1L);
+        verify(workoutDayRepository, never()).updateWorkoutDay(any(), any(), anyInt(), anyBoolean());
+    }
+
+    @Test
+    void updateWorkoutDay_reactivateAndChangeRotationOrder_succeeds() {
+        WorkoutDay archived = new WorkoutDay(5L, "Cardio & Core", 5, false);
+        WorkoutDay reactivated = new WorkoutDay(5L, "Cardio & Core", 6, true);
+
+        when(workoutDayRepository.findByIdForUpdate(5L)).thenReturn(Optional.of(archived));
+        when(workoutDayRepository.updateWorkoutDay(5L, "Cardio & Core", 6, true)).thenReturn(reactivated);
+
+        WorkoutDay actual = workoutDayService.updateWorkoutDay(
+                5L,
+                new UpdateWorkoutDayRequest(null, 6, true)
+        );
+
+        assertTrue(actual.isActive());
+        assertEquals(6, actual.rotationOrder());
+        verifyNoInteractions(workoutSessionRepository);
+    }
+
+    @Test
+    void updateWorkoutDay_duplicateKey_throwsDuplicateResource() {
+        WorkoutDay existing = new WorkoutDay(2L, "Back & Biceps", 2, true);
+
+        when(workoutDayRepository.findByIdForUpdate(2L)).thenReturn(Optional.of(existing));
+        when(workoutDayRepository.updateWorkoutDay(2L, "Back & Biceps", 1, true))
+                .thenThrow(new DuplicateKeyException("workout_days_rotation_order_key"));
+
+        assertThrows(DuplicateResourceException.class, () -> workoutDayService.updateWorkoutDay(
+                2L,
+                new UpdateWorkoutDayRequest(null, 1, null)
+        ));
     }
 }

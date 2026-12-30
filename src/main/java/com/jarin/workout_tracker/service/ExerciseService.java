@@ -1,11 +1,14 @@
 package com.jarin.workout_tracker.service;
 
+import com.jarin.workout_tracker.api.v1.dto.UpdateExerciseRequest;
 import com.jarin.workout_tracker.domain.EquipmentType;
 import com.jarin.workout_tracker.domain.Exercise;
 import com.jarin.workout_tracker.domain.ExerciseCatalogItem;
 import com.jarin.workout_tracker.domain.ExerciseHistory;
 import com.jarin.workout_tracker.domain.ExerciseHistoryEntry;
 import com.jarin.workout_tracker.exception.DuplicateResourceException;
+import com.jarin.workout_tracker.exception.InvalidRequestException;
+import com.jarin.workout_tracker.exception.ResourceConflictException;
 import com.jarin.workout_tracker.exception.ResourceNotFoundException;
 import com.jarin.workout_tracker.repository.ExerciseRepository;
 import com.jarin.workout_tracker.repository.ExerciseSetRepository;
@@ -41,7 +44,7 @@ public class ExerciseService {
     {
         name = (name == null) ? null : name.trim();
         muscleGroup = (muscleGroup == null) ? null : muscleGroup.trim();
-        defaultNotes = (defaultNotes == null) ? null : defaultNotes.trim();
+        defaultNotes = normalizeOptionalNotes(defaultNotes);
 
         if(name != null && name.isBlank())
         {
@@ -50,10 +53,6 @@ public class ExerciseService {
         if(muscleGroup != null && muscleGroup.isBlank())
         {
             muscleGroup = null;
-        }
-        if(defaultNotes != null && defaultNotes.isBlank())
-        {
-            defaultNotes = null;
         }
 
         if(!workoutDayRepository.existsActiveById(workoutDayId))
@@ -64,6 +63,60 @@ public class ExerciseService {
             return exerciseRepository.createExercise(workoutDayId, name, muscleGroup, equipmentType, defaultNotes);
         } catch (DuplicateKeyException e) {
             throw new DuplicateResourceException("Exercise " + name + " already exists for workout day id: " + workoutDayId);
+        }
+    }
+
+    @Transactional
+    public Exercise updateExercise(Long id, UpdateExerciseRequest request) {
+        if (request == null || !request.hasAnyField()) {
+            throw new InvalidRequestException("At least one field must be provided to update an exercise.");
+        }
+
+        Exercise existing = exerciseRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Exercise not found for id: " + id));
+
+        Long targetWorkoutDayId = existing.workoutDayId();
+        if (request.workoutDayId() != null) {
+            if (request.workoutDayId() <= 0) {
+                throw new InvalidRequestException("Workout day id must be positive.");
+            }
+            if (!workoutDayRepository.existsActiveById(request.workoutDayId())) {
+                throw new ResourceNotFoundException("Workout day not found for id: " + request.workoutDayId());
+            }
+            targetWorkoutDayId = request.workoutDayId();
+        } else if (Boolean.TRUE.equals(request.isActive())
+                && !workoutDayRepository.existsActiveById(existing.workoutDayId())) {
+            throw new ResourceConflictException(
+                    "Cannot reactivate exercise while its workout day (" + existing.workoutDayId() + ") is archived."
+            );
+        }
+
+        String targetName = normalizeRequiredField(request.name(), existing.name(), "Exercise name");
+        String targetMuscleGroup = normalizeRequiredField(request.muscleGroup(), existing.muscleGroup(), "Muscle group");
+        EquipmentType targetEquipmentType = (request.equipmentType() != null)
+                ? request.equipmentType()
+                : existing.equipmentType();
+        String targetDefaultNotes = (request.defaultNotes() != null)
+                ? normalizeOptionalNotes(request.defaultNotes())
+                : existing.defaultNotes();
+        boolean targetIsActive = (request.isActive() != null)
+                ? request.isActive()
+                : existing.isActive();
+
+        try {
+            return exerciseRepository.updateExercise(
+                    id,
+                    targetWorkoutDayId,
+                    targetName,
+                    targetMuscleGroup,
+                    targetEquipmentType,
+                    targetDefaultNotes,
+                    targetIsActive
+            );
+        } catch (DuplicateKeyException e) {
+            throw new DuplicateResourceException(
+                    "Exercise '" + targetName + "' already exists for workout day id: " + targetWorkoutDayId
+            );
         }
     }
 
@@ -79,5 +132,24 @@ public class ExerciseService {
     @Transactional(readOnly = true)
     public List<ExerciseCatalogItem> listActiveExercises() {
         return exerciseRepository.findAllActiveWithWorkoutDay();
+    }
+
+    private String normalizeRequiredField(String incoming, String existing, String fieldLabel) {
+        if (incoming == null) {
+            return existing;
+        }
+        String trimmed = incoming.trim();
+        if (trimmed.isEmpty()) {
+            throw new InvalidRequestException(fieldLabel + " must not be blank.");
+        }
+        return trimmed;
+    }
+
+    private String normalizeOptionalNotes(String notes) {
+        if (notes == null) {
+            return null;
+        }
+        String trimmed = notes.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 }

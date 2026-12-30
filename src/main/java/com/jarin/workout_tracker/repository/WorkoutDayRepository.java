@@ -60,6 +60,37 @@ public class WorkoutDayRepository {
                 .optional();
     }
 
+    public Optional<WorkoutDay> findByIdForUpdate(Long id) {
+        String sql = """
+                SELECT id, name, rotation_order, is_active
+                FROM workout_days
+                WHERE id = :id
+                FOR UPDATE
+                """;
+        return jdbcClient.sql(sql)
+                .param("id", id)
+                .query(WorkoutDay.class)
+                .optional();
+    }
+
+    public WorkoutDay updateWorkoutDay(Long id, String name, int rotationOrder, boolean isActive) {
+        String sql = """
+                UPDATE workout_days
+                SET name = :name,
+                    rotation_order = :rotationOrder,
+                    is_active = :isActive
+                WHERE id = :id
+                RETURNING id, name, rotation_order, is_active
+                """;
+        return jdbcClient.sql(sql)
+                .param("id", id)
+                .param("name", name)
+                .param("rotationOrder", rotationOrder)
+                .param("isActive", isActive)
+                .query(WorkoutDay.class)
+                .single();
+    }
+
     public WorkoutDay createWorkoutDay(String name, int rotationOrder) {
         String sql = """
                 INSERT INTO workout_days (name, rotation_order)

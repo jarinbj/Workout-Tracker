@@ -1,11 +1,15 @@
 package com.jarin.workout_tracker.service;
 
+import com.jarin.workout_tracker.api.v1.dto.UpdateWorkoutDayRequest;
 import com.jarin.workout_tracker.domain.*;
 import com.jarin.workout_tracker.exception.DuplicateResourceException;
+import com.jarin.workout_tracker.exception.InvalidRequestException;
+import com.jarin.workout_tracker.exception.InvalidSessionStateException;
 import com.jarin.workout_tracker.exception.ResourceNotFoundException;
 import com.jarin.workout_tracker.repository.ExerciseRepository;
 import com.jarin.workout_tracker.repository.ExerciseSetRepository;
 import com.jarin.workout_tracker.repository.WorkoutDayRepository;
+import com.jarin.workout_tracker.repository.WorkoutSessionRepository;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,11 +25,18 @@ public class WorkoutDayService {
     private final WorkoutDayRepository workoutDayRepository;
     private final ExerciseRepository exerciseRepository;
     private final ExerciseSetRepository exerciseSetRepository;
+    private final WorkoutSessionRepository workoutSessionRepository;
 
-    public WorkoutDayService(WorkoutDayRepository workoutDayRepository,ExerciseRepository exerciseRepository,ExerciseSetRepository exerciseSetRepository) {
+    public WorkoutDayService(
+            WorkoutDayRepository workoutDayRepository,
+            ExerciseRepository exerciseRepository,
+            ExerciseSetRepository exerciseSetRepository,
+            WorkoutSessionRepository workoutSessionRepository
+    ) {
         this.workoutDayRepository = workoutDayRepository;
         this.exerciseRepository = exerciseRepository;
         this.exerciseSetRepository = exerciseSetRepository;
+        this.workoutSessionRepository = workoutSessionRepository;
     }
 
     public List<WorkoutDay> getActiveWorkoutDays() {
@@ -39,6 +50,49 @@ public class WorkoutDayService {
         } catch (DuplicateKeyException e) {
             throw new DuplicateResourceException(
                     "Workout day '" + trimmedName + "' or rotation order " + rotationOrder + " already exists."
+            );
+        }
+    }
+
+    @Transactional
+    public WorkoutDay updateWorkoutDay(Long id, UpdateWorkoutDayRequest request) {
+        if (request == null || !request.hasAnyField()) {
+            throw new InvalidRequestException("At least one field must be provided to update a workout day.");
+        }
+
+        WorkoutDay existing = workoutDayRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Workout day not found for id: " + id));
+
+        if (Boolean.FALSE.equals(request.isActive())
+                && workoutSessionRepository.existsActiveSessionForWorkoutDay(id)) {
+            throw new InvalidSessionStateException(
+                    "Cannot archive workout day while an active session is in progress for this day."
+            );
+        }
+
+        String targetName = existing.name();
+        if (request.name() != null) {
+            targetName = request.name().trim();
+            if (targetName.isEmpty()) {
+                throw new InvalidRequestException("Workout day name must not be blank.");
+            }
+        }
+
+        int targetRotationOrder = existing.rotationOrder();
+        if (request.rotationOrder() != null) {
+            if (request.rotationOrder() <= 0) {
+                throw new InvalidRequestException("Rotation order must be positive.");
+            }
+            targetRotationOrder = request.rotationOrder();
+        }
+
+        boolean targetIsActive = (request.isActive() != null) ? request.isActive() : existing.isActive();
+
+        try {
+            return workoutDayRepository.updateWorkoutDay(id, targetName, targetRotationOrder, targetIsActive);
+        } catch (DuplicateKeyException e) {
+            throw new DuplicateResourceException(
+                    "Workout day '" + targetName + "' or rotation order " + targetRotationOrder + " already exists."
             );
         }
     }

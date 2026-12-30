@@ -36,8 +36,10 @@ public class StatsRepository {
                     COUNT(c.set_id) AS total_sets,
                     COALESCE(SUM(c.weight_lbs * c.reps), 0) AS total_volume_lbs
                 FROM exercises e
+                JOIN workout_days wd ON wd.id = e.workout_day_id
                 LEFT JOIN completed_sets_in_window c ON c.exercise_id = e.id
-                WHERE e.is_active = TRUE
+                WHERE (e.is_active = TRUE AND wd.is_active = TRUE)
+                   OR c.set_id IS NOT NULL
                 GROUP BY e.muscle_group
                 HAVING COUNT(c.set_id) >= :minSets
                 ORDER BY total_volume_lbs DESC, total_sets DESC, e.muscle_group ASC
