@@ -3,6 +3,7 @@ package com.jarin.workout_tracker.api.v1;
 import com.jarin.workout_tracker.api.v1.dto.AbandonSessionRequest;
 import com.jarin.workout_tracker.api.v1.dto.LogSetRequest;
 import com.jarin.workout_tracker.api.v1.dto.StartSessionRequest;
+import com.jarin.workout_tracker.config.UserContextInterceptor;
 import com.jarin.workout_tracker.domain.EquipmentType;
 import com.jarin.workout_tracker.domain.ExerciseSet;
 import com.jarin.workout_tracker.domain.LoggedSetResult;
@@ -14,7 +15,9 @@ import com.jarin.workout_tracker.exception.GlobalExceptionHandler;
 import com.jarin.workout_tracker.exception.InvalidRequestException;
 import com.jarin.workout_tracker.exception.InvalidSessionStateException;
 import com.jarin.workout_tracker.exception.ResourceNotFoundException;
+import com.jarin.workout_tracker.service.UserService;
 import com.jarin.workout_tracker.service.WorkoutSessionService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -45,14 +48,25 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import(GlobalExceptionHandler.class)
 class WorkoutSessionControllerTest {
 
+    private static final Long USER_ID = 1L;
+    private static final String USER_HEADER = UserContextInterceptor.USER_ID_HEADER;
+
     @Autowired
     private MockMvc mockMvc;
 
     @MockitoBean
     private WorkoutSessionService workoutSessionService;
 
+    @MockitoBean
+    private UserService userService;
+
     private static final Instant STARTED_AT = Instant.parse("2026-12-27T18:00:00Z");
     private static final Instant COMPLETED_AT = Instant.parse("2026-12-27T18:05:00Z");
+
+    @BeforeEach
+    void setUpUser() {
+        when(userService.existsById(USER_ID)).thenReturn(true);
+    }
 
     @Test
     void getSessionDetail_foundWithSets_returnsOkWithSessionAndSets() throws Exception {
@@ -75,9 +89,10 @@ class WorkoutSessionControllerTest {
                         )
                 )
         );
-        when(workoutSessionService.getSessionDetail(10L)).thenReturn(detail);
+        when(workoutSessionService.getSessionDetail(USER_ID, 10L)).thenReturn(detail);
 
-        mockMvc.perform(get("/api/v1/sessions/10"))
+        mockMvc.perform(get("/api/v1/sessions/10")
+                        .header(USER_HEADER, "1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(10))
                 .andExpect(jsonPath("$.workoutDayId").value(1))
@@ -95,7 +110,7 @@ class WorkoutSessionControllerTest {
                 .andExpect(jsonPath("$.sets[1].weightLbs").isEmpty())
                 .andExpect(jsonPath("$.sets[1].durationSeconds").value(900));
 
-        verify(workoutSessionService).getSessionDetail(10L);
+        verify(workoutSessionService).getSessionDetail(USER_ID, 10L);
     }
 
     @Test
@@ -103,23 +118,25 @@ class WorkoutSessionControllerTest {
         SessionDetail detail = new SessionDetail(
                 10L, 1L, "Chest & Triceps", SessionStatus.IN_PROGRESS, STARTED_AT, null, null, List.of()
         );
-        when(workoutSessionService.getSessionDetail(10L)).thenReturn(detail);
+        when(workoutSessionService.getSessionDetail(USER_ID, 10L)).thenReturn(detail);
 
-        mockMvc.perform(get("/api/v1/sessions/10"))
+        mockMvc.perform(get("/api/v1/sessions/10")
+                        .header(USER_HEADER, "1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(10))
                 .andExpect(jsonPath("$.sets").isArray())
                 .andExpect(jsonPath("$.sets.length()").value(0));
 
-        verify(workoutSessionService).getSessionDetail(10L);
+        verify(workoutSessionService).getSessionDetail(USER_ID, 10L);
     }
 
     @Test
     void getSessionDetail_missingSession_returnsNotFoundProblemDetail() throws Exception {
-        when(workoutSessionService.getSessionDetail(999L))
+        when(workoutSessionService.getSessionDetail(USER_ID, 999L))
                 .thenThrow(new ResourceNotFoundException("Session not found for workout session id: 999"));
 
-        mockMvc.perform(get("/api/v1/sessions/999"))
+        mockMvc.perform(get("/api/v1/sessions/999")
+                        .header(USER_HEADER, "1"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.title").value("Resource Not Found"))
                 .andExpect(jsonPath("$.detail").value("Session not found for workout session id: 999"));
@@ -127,7 +144,8 @@ class WorkoutSessionControllerTest {
 
     @Test
     void getSessionDetail_nonNumericSessionId_returnsBadRequestProblemDetail() throws Exception {
-        mockMvc.perform(get("/api/v1/sessions/abc"))
+        mockMvc.perform(get("/api/v1/sessions/abc")
+                        .header(USER_HEADER, "1"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.title").value("Invalid Parameter"))
                 .andExpect(jsonPath("$.detail").value("Invalid value for parameter 'sessionId'."));
@@ -137,20 +155,22 @@ class WorkoutSessionControllerTest {
 
     @Test
     void deleteSet_inProgressSession_returnsNoContent() throws Exception {
-        doNothing().when(workoutSessionService).deleteSet(10L, 100L);
+        doNothing().when(workoutSessionService).deleteSet(USER_ID, 10L, 100L);
 
-        mockMvc.perform(delete("/api/v1/sessions/10/sets/100"))
+        mockMvc.perform(delete("/api/v1/sessions/10/sets/100")
+                        .header(USER_HEADER, "1"))
                 .andExpect(status().isNoContent());
 
-        verify(workoutSessionService).deleteSet(10L, 100L);
+        verify(workoutSessionService).deleteSet(USER_ID, 10L, 100L);
     }
 
     @Test
     void deleteSet_missingSessionOrSet_returnsNotFoundProblemDetail() throws Exception {
         doThrow(new ResourceNotFoundException("Set not found for id: 555 in session: 10"))
-                .when(workoutSessionService).deleteSet(10L, 555L);
+                .when(workoutSessionService).deleteSet(USER_ID, 10L, 555L);
 
-        mockMvc.perform(delete("/api/v1/sessions/10/sets/555"))
+        mockMvc.perform(delete("/api/v1/sessions/10/sets/555")
+                        .header(USER_HEADER, "1"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.title").value("Resource Not Found"))
                 .andExpect(jsonPath("$.detail").value("Set not found for id: 555 in session: 10"));
@@ -159,9 +179,10 @@ class WorkoutSessionControllerTest {
     @Test
     void deleteSet_finishedSession_returnsConflictProblemDetail() throws Exception {
         doThrow(new InvalidSessionStateException("Session is not in progress. Cannot delete set from session: 10"))
-                .when(workoutSessionService).deleteSet(10L, 100L);
+                .when(workoutSessionService).deleteSet(USER_ID, 10L, 100L);
 
-        mockMvc.perform(delete("/api/v1/sessions/10/sets/100"))
+        mockMvc.perform(delete("/api/v1/sessions/10/sets/100")
+                        .header(USER_HEADER, "1"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.title").value("Invalid Session State"))
                 .andExpect(jsonPath("$.detail").value("Session is not in progress. Cannot delete set from session: 10"));
@@ -169,7 +190,8 @@ class WorkoutSessionControllerTest {
 
     @Test
     void deleteSet_nonNumericSetId_returnsBadRequestProblemDetail() throws Exception {
-        mockMvc.perform(delete("/api/v1/sessions/10/sets/abc"))
+        mockMvc.perform(delete("/api/v1/sessions/10/sets/abc")
+                        .header(USER_HEADER, "1"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.title").value("Invalid Parameter"))
                 .andExpect(jsonPath("$.detail").value("Invalid value for parameter 'setId'."));
@@ -182,10 +204,11 @@ class WorkoutSessionControllerTest {
         WorkoutSession abandoned = new WorkoutSession(
                 10L, 1L, SessionStatus.ABANDONED, STARTED_AT, COMPLETED_AT, "Started wrong day"
         );
-        when(workoutSessionService.abandonSession(10L, new AbandonSessionRequest("Started wrong day")))
+        when(workoutSessionService.abandonSession(USER_ID, 10L, new AbandonSessionRequest("Started wrong day")))
                 .thenReturn(abandoned);
 
         mockMvc.perform(patch("/api/v1/sessions/10/abandon")
+                        .header(USER_HEADER, "1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -199,7 +222,7 @@ class WorkoutSessionControllerTest {
                 .andExpect(jsonPath("$.completedAt").value("2026-12-27T18:05:00Z"))
                 .andExpect(jsonPath("$.notes").value("Started wrong day"));
 
-        verify(workoutSessionService).abandonSession(10L, new AbandonSessionRequest("Started wrong day"));
+        verify(workoutSessionService).abandonSession(USER_ID, 10L, new AbandonSessionRequest("Started wrong day"));
     }
 
     @Test
@@ -207,22 +230,24 @@ class WorkoutSessionControllerTest {
         WorkoutSession abandoned = new WorkoutSession(
                 10L, 1L, SessionStatus.ABANDONED, STARTED_AT, COMPLETED_AT, "Existing note"
         );
-        when(workoutSessionService.abandonSession(10L, null)).thenReturn(abandoned);
+        when(workoutSessionService.abandonSession(USER_ID, 10L, null)).thenReturn(abandoned);
 
-        mockMvc.perform(patch("/api/v1/sessions/10/abandon"))
+        mockMvc.perform(patch("/api/v1/sessions/10/abandon")
+                        .header(USER_HEADER, "1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("ABANDONED"))
                 .andExpect(jsonPath("$.notes").value("Existing note"));
 
-        verify(workoutSessionService).abandonSession(10L, null);
+        verify(workoutSessionService).abandonSession(USER_ID, 10L, null);
     }
 
     @Test
     void abandonSession_missingSession_returnsNotFoundProblemDetail() throws Exception {
-        when(workoutSessionService.abandonSession(999L, null))
+        when(workoutSessionService.abandonSession(USER_ID, 999L, null))
                 .thenThrow(new ResourceNotFoundException("Session not found for workout session id: 999"));
 
-        mockMvc.perform(patch("/api/v1/sessions/999/abandon"))
+        mockMvc.perform(patch("/api/v1/sessions/999/abandon")
+                        .header(USER_HEADER, "1"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.title").value("Resource Not Found"))
                 .andExpect(jsonPath("$.detail").value("Session not found for workout session id: 999"));
@@ -230,10 +255,11 @@ class WorkoutSessionControllerTest {
 
     @Test
     void abandonSession_alreadyFinished_returnsConflictProblemDetail() throws Exception {
-        when(workoutSessionService.abandonSession(10L, null))
+        when(workoutSessionService.abandonSession(USER_ID, 10L, null))
                 .thenThrow(new InvalidSessionStateException("Session is not in progress. Cannot abandon session: 10"));
 
-        mockMvc.perform(patch("/api/v1/sessions/10/abandon"))
+        mockMvc.perform(patch("/api/v1/sessions/10/abandon")
+                        .header(USER_HEADER, "1"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.title").value("Invalid Session State"))
                 .andExpect(jsonPath("$.detail").value("Session is not in progress. Cannot abandon session: 10"));
@@ -245,9 +271,10 @@ class WorkoutSessionControllerTest {
         WorkoutSession created = new WorkoutSession(
                 10L, 1L, SessionStatus.IN_PROGRESS, STARTED_AT, null, "Morning lift"
         );
-        when(workoutSessionService.startSession(request)).thenReturn(created);
+        when(workoutSessionService.startSession(USER_ID, request)).thenReturn(created);
 
         mockMvc.perform(post("/api/v1/sessions")
+                        .header(USER_HEADER, "1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -261,12 +288,13 @@ class WorkoutSessionControllerTest {
                 .andExpect(jsonPath("$.workoutDayId").value(1))
                 .andExpect(jsonPath("$.status").value("IN_PROGRESS"));
 
-        verify(workoutSessionService).startSession(request);
+        verify(workoutSessionService).startSession(USER_ID, request);
     }
 
     @Test
     void startSession_nonPositiveWorkoutDayId_returnsBadRequestProblemDetail() throws Exception {
         mockMvc.perform(post("/api/v1/sessions")
+                        .header(USER_HEADER, "1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -283,6 +311,7 @@ class WorkoutSessionControllerTest {
     @Test
     void startSession_unsupportedMediaType_returns415ProblemDetail() throws Exception {
         mockMvc.perform(post("/api/v1/sessions")
+                        .header(USER_HEADER, "1")
                         .contentType(MediaType.TEXT_PLAIN)
                         .content("workoutDayId=1"))
                 .andExpect(status().isUnsupportedMediaType())
@@ -299,10 +328,11 @@ class WorkoutSessionControllerTest {
         ExerciseSet saved = new ExerciseSet(
                 100L, 10L, 5L, 1, new BigDecimal("200.25"), 7, null, STARTED_AT
         );
-        when(workoutSessionService.logSet(10L, request))
+        when(workoutSessionService.logSet(USER_ID, 10L, request))
                 .thenReturn(new LoggedSetResult(saved, true, new BigDecimal("246.98")));
 
         mockMvc.perform(post("/api/v1/sessions/10/sets")
+                        .header(USER_HEADER, "1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -319,12 +349,13 @@ class WorkoutSessionControllerTest {
                 .andExpect(jsonPath("$.isPersonalRecord").value(true))
                 .andExpect(jsonPath("$.estimated1Rm").value(246.98));
 
-        verify(workoutSessionService).logSet(10L, request);
+        verify(workoutSessionService).logSet(USER_ID, 10L, request);
     }
 
     @Test
     void logSet_weightExceedsNumeric62Max_returnsBadRequestProblemDetail() throws Exception {
         mockMvc.perform(post("/api/v1/sessions/10/sets")
+                        .header(USER_HEADER, "1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -343,6 +374,7 @@ class WorkoutSessionControllerTest {
     @Test
     void logSet_weightExceedsTwoDecimalPlaces_returnsBadRequestProblemDetail() throws Exception {
         mockMvc.perform(post("/api/v1/sessions/10/sets")
+                        .header(USER_HEADER, "1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -361,6 +393,7 @@ class WorkoutSessionControllerTest {
     @Test
     void logSet_nonPositiveExerciseId_returnsBadRequestProblemDetail() throws Exception {
         mockMvc.perform(post("/api/v1/sessions/10/sets")
+                        .header(USER_HEADER, "1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -379,10 +412,11 @@ class WorkoutSessionControllerTest {
     @Test
     void logSet_allNullMetrics_returnsBadRequestProblemDetail() throws Exception {
         LogSetRequest emptyMetrics = new LogSetRequest(5L, null, null, null, null);
-        when(workoutSessionService.logSet(10L, emptyMetrics))
+        when(workoutSessionService.logSet(USER_ID, 10L, emptyMetrics))
                 .thenThrow(new InvalidRequestException("At least one of reps or durationSeconds must be provided."));
 
         mockMvc.perform(post("/api/v1/sessions/10/sets")
+                        .header(USER_HEADER, "1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -393,7 +427,7 @@ class WorkoutSessionControllerTest {
                 .andExpect(jsonPath("$.title").value("Invalid Request"))
                 .andExpect(jsonPath("$.detail").value("At least one of reps or durationSeconds must be provided."));
 
-        verify(workoutSessionService).logSet(10L, emptyMetrics);
+        verify(workoutSessionService).logSet(USER_ID, 10L, emptyMetrics);
     }
 
     @Test

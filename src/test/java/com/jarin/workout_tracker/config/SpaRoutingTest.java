@@ -3,6 +3,7 @@ package com.jarin.workout_tracker.config;
 import com.jarin.workout_tracker.api.v1.WorkoutDayController;
 import com.jarin.workout_tracker.domain.WorkoutDay;
 import com.jarin.workout_tracker.exception.GlobalExceptionHandler;
+import com.jarin.workout_tracker.service.UserService;
 import com.jarin.workout_tracker.service.WorkoutDayService;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -46,6 +47,9 @@ class SpaRoutingTest {
     @MockitoBean
     private WorkoutDayService workoutDayService;
 
+    @MockitoBean
+    private UserService userService;
+
     @Test
     void rootForwardsToIndexHtml_andDeepSpaRoutesServeIndexHtmlWithNoStoreAndNoLastModified() throws Exception {
         mockMvc.perform(get("/"))
@@ -61,7 +65,7 @@ class SpaRoutingTest {
                     .andExpect(content().string(containsString("SPA Test Shell")));
         }
 
-        verifyNoInteractions(workoutDayService);
+        verifyNoInteractions(workoutDayService, userService);
     }
 
     @Test
@@ -79,7 +83,7 @@ class SpaRoutingTest {
             }
         }
 
-        verifyNoInteractions(workoutDayService);
+        verifyNoInteractions(workoutDayService, userService);
     }
 
     @Test
@@ -102,15 +106,17 @@ class SpaRoutingTest {
                 .andExpect(header().doesNotExist("Last-Modified"))
                 .andExpect(content().string(containsString("Workout Tracker")));
 
-        verifyNoInteractions(workoutDayService);
+        verifyNoInteractions(workoutDayService, userService);
     }
 
     @Test
     void apiRoutes_continueMatchingControllersAndReturnProblemDetail404WhenUnknown() throws Exception {
-        when(workoutDayService.getActiveWorkoutDays())
+        when(userService.existsById(1L)).thenReturn(true);
+        when(workoutDayService.getActiveWorkoutDays(1L))
                 .thenReturn(List.of(new WorkoutDay(1L, "Chest & Triceps", 1, true)));
 
-        mockMvc.perform(get("/api/v1/workout-days"))
+        mockMvc.perform(get("/api/v1/workout-days")
+                        .header(UserContextInterceptor.USER_ID_HEADER, "1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].name").value("Chest & Triceps"));
 
@@ -138,7 +144,7 @@ class SpaRoutingTest {
                     .andExpect(jsonPath("$.status").value(404));
         }
 
-        verifyNoInteractions(workoutDayService);
+        verifyNoInteractions(workoutDayService, userService);
     }
 
     @Test

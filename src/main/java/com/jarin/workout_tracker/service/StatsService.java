@@ -28,7 +28,7 @@ public class StatsService {
         this.clock = clock;
     }
 
-    public WeeklyVolume getWeeklyVolume(LocalDate weekStart, Integer minSets, String timeZone) {
+    public WeeklyVolume getWeeklyVolume(Long userId, LocalDate weekStart, Integer minSets, String timeZone) {
         int resolvedMinSets = (minSets == null) ? 0 : minSets;
         if (resolvedMinSets < 0) {
             throw new InvalidRequestException("minSets must be greater than or equal to 0");
@@ -46,7 +46,7 @@ public class StatsService {
         Instant windowStart = resolvedWeekStart.atStartOfDay(zoneId).toInstant();
         Instant windowEnd = resolvedWeekStart.plusDays(7).atStartOfDay(zoneId).toInstant();
 
-        List<MuscleGroupVolume> muscleGroups = statsRepository.findWeeklyVolume(windowStart, windowEnd, resolvedMinSets);
+        List<MuscleGroupVolume> muscleGroups = statsRepository.findWeeklyVolume(userId, windowStart, windowEnd, resolvedMinSets);
         return new WeeklyVolume(resolvedWeekStart, windowStart, windowEnd, zoneId.getId(), resolvedMinSets, muscleGroups);
     }
 

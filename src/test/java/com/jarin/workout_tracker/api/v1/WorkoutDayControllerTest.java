@@ -1,6 +1,7 @@
 package com.jarin.workout_tracker.api.v1;
 
 import com.jarin.workout_tracker.api.v1.dto.UpdateWorkoutDayRequest;
+import com.jarin.workout_tracker.config.UserContextInterceptor;
 import com.jarin.workout_tracker.domain.EquipmentType;
 import com.jarin.workout_tracker.domain.Exercise;
 import com.jarin.workout_tracker.domain.ExerciseLastSession;
@@ -12,7 +13,9 @@ import com.jarin.workout_tracker.exception.GlobalExceptionHandler;
 import com.jarin.workout_tracker.exception.InvalidRequestException;
 import com.jarin.workout_tracker.exception.InvalidSessionStateException;
 import com.jarin.workout_tracker.exception.ResourceNotFoundException;
+import com.jarin.workout_tracker.service.UserService;
 import com.jarin.workout_tracker.service.WorkoutDayService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -42,18 +45,53 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import(GlobalExceptionHandler.class)
 class WorkoutDayControllerTest {
 
+    private static final Long USER_ID = 1L;
+    private static final String USER_HEADER = UserContextInterceptor.USER_ID_HEADER;
+
     @Autowired
     private MockMvc mockMvc;
 
     @MockitoBean
     private WorkoutDayService workoutDayService;
 
+    @MockitoBean
+    private UserService userService;
+
+    @BeforeEach
+    void setUpUser() {
+        when(userService.existsById(USER_ID)).thenReturn(true);
+    }
+
+    @Test
+    void getWorkoutDays_missingUserHeader_returnsBadRequestProblemDetail() throws Exception {
+        mockMvc.perform(get("/api/v1/workout-days"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Invalid Request"))
+                .andExpect(jsonPath("$.detail").value("Header 'X-User-Id' is required and must be a positive integer."));
+
+        verifyNoInteractions(workoutDayService);
+    }
+
+    @Test
+    void getWorkoutDays_unknownUserHeader_returnsNotFoundProblemDetail() throws Exception {
+        when(userService.existsById(99L)).thenReturn(false);
+
+        mockMvc.perform(get("/api/v1/workout-days")
+                        .header(USER_HEADER, "99"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.title").value("Resource Not Found"))
+                .andExpect(jsonPath("$.detail").value("User not found for id: 99"));
+
+        verifyNoInteractions(workoutDayService);
+    }
+
     @Test
     void createWorkoutDay_returnsCreatedWithLocationAndBody() throws Exception {
         WorkoutDay created = new WorkoutDay(6L, "Arms & Abs", 6, true);
-        when(workoutDayService.createWorkoutDay("Arms & Abs", 6)).thenReturn(created);
+        when(workoutDayService.createWorkoutDay(USER_ID, "Arms & Abs", 6)).thenReturn(created);
 
         mockMvc.perform(post("/api/v1/workout-days")
+                        .header(USER_HEADER, "1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -68,12 +106,13 @@ class WorkoutDayControllerTest {
                 .andExpect(jsonPath("$.rotationOrder").value(6))
                 .andExpect(jsonPath("$.isActive").value(true));
 
-        verify(workoutDayService).createWorkoutDay("Arms & Abs", 6);
+        verify(workoutDayService).createWorkoutDay(USER_ID, "Arms & Abs", 6);
     }
 
     @Test
     void createWorkoutDay_returnsBadRequestForBlankNameAndNonPositiveRotationOrder() throws Exception {
         mockMvc.perform(post("/api/v1/workout-days")
+                        .header(USER_HEADER, "1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -93,6 +132,7 @@ class WorkoutDayControllerTest {
     void createWorkoutDay_returnsBadRequestForOversizedNameAndMissingRotationOrder() throws Exception {
         String oversizedName = "a".repeat(101);
         mockMvc.perform(post("/api/v1/workout-days")
+                        .header(USER_HEADER, "1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"" + oversizedName + "\"}"))
                 .andExpect(status().isBadRequest())
@@ -105,10 +145,11 @@ class WorkoutDayControllerTest {
 
     @Test
     void createWorkoutDay_returnsConflictOnDuplicateResource() throws Exception {
-        when(workoutDayService.createWorkoutDay("Chest & Triceps", 1))
+        when(workoutDayService.createWorkoutDay(USER_ID, "Chest & Triceps", 1))
                 .thenThrow(new DuplicateResourceException("Workout day already exists"));
 
         mockMvc.perform(post("/api/v1/workout-days")
+                        .header(USER_HEADER, "1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -120,7 +161,7 @@ class WorkoutDayControllerTest {
                 .andExpect(jsonPath("$.title").value("Conflict"))
                 .andExpect(jsonPath("$.detail").value("Workout day already exists"));
 
-        verify(workoutDayService).createWorkoutDay("Chest & Triceps", 1);
+        verify(workoutDayService).createWorkoutDay(USER_ID, "Chest & Triceps", 1);
     }
 
     @Test
@@ -134,16 +175,17 @@ class WorkoutDayControllerTest {
                 List.of(new ExerciseLastSession(exercise, 99L, completedAt, List.of(set)))
         );
 
-        when(workoutDayService.getLastSessionForWorkoutDay(1L)).thenReturn(lastSession);
+        when(workoutDayService.getLastSessionForWorkoutDay(USER_ID, 1L)).thenReturn(lastSession);
 
-        mockMvc.perform(get("/api/v1/workout-days/1/last-session"))
+        mockMvc.perform(get("/api/v1/workout-days/1/last-session")
+                        .header(USER_HEADER, "1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.workoutDay.id").value(1))
                 .andExpect(jsonPath("$.exercises[0].id").value(10))
                 .andExpect(jsonPath("$.exercises[0].lastSessionId").value(99))
                 .andExpect(jsonPath("$.exercises[0].sets[0].weightLbs").value(130.00));
 
-        verify(workoutDayService).getLastSessionForWorkoutDay(1L);
+        verify(workoutDayService).getLastSessionForWorkoutDay(USER_ID, 1L);
     }
 
     @Test
@@ -172,9 +214,10 @@ class WorkoutDayControllerTest {
     void updateWorkoutDay_returnsOkWithUpdatedFields() throws Exception {
         UpdateWorkoutDayRequest expectedRequest = new UpdateWorkoutDayRequest("Push Day", null, false);
         WorkoutDay updated = new WorkoutDay(1L, "Push Day", 1, false);
-        when(workoutDayService.updateWorkoutDay(1L, expectedRequest)).thenReturn(updated);
+        when(workoutDayService.updateWorkoutDay(USER_ID, 1L, expectedRequest)).thenReturn(updated);
 
         mockMvc.perform(patch("/api/v1/workout-days/1")
+                        .header(USER_HEADER, "1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -188,28 +231,30 @@ class WorkoutDayControllerTest {
                 .andExpect(jsonPath("$.rotationOrder").value(1))
                 .andExpect(jsonPath("$.isActive").value(false));
 
-        verify(workoutDayService).updateWorkoutDay(1L, expectedRequest);
+        verify(workoutDayService).updateWorkoutDay(USER_ID, 1L, expectedRequest);
     }
 
     @Test
     void updateWorkoutDay_returnsBadRequestForEmptyPayload() throws Exception {
         UpdateWorkoutDayRequest emptyRequest = new UpdateWorkoutDayRequest(null, null, null);
-        when(workoutDayService.updateWorkoutDay(1L, emptyRequest))
+        when(workoutDayService.updateWorkoutDay(USER_ID, 1L, emptyRequest))
                 .thenThrow(new InvalidRequestException("At least one field must be provided to update a workout day."));
 
         mockMvc.perform(patch("/api/v1/workout-days/1")
+                        .header(USER_HEADER, "1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.title").value("Invalid Request"))
                 .andExpect(jsonPath("$.detail").value("At least one field must be provided to update a workout day."));
 
-        verify(workoutDayService).updateWorkoutDay(1L, emptyRequest);
+        verify(workoutDayService).updateWorkoutDay(USER_ID, 1L, emptyRequest);
     }
 
     @Test
     void updateWorkoutDay_returnsBadRequestForBlankNameAndNonPositiveRotationOrder() throws Exception {
         mockMvc.perform(patch("/api/v1/workout-days/1")
+                        .header(USER_HEADER, "1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -228,48 +273,51 @@ class WorkoutDayControllerTest {
     @Test
     void updateWorkoutDay_returnsNotFoundWhenWorkoutDayMissing() throws Exception {
         UpdateWorkoutDayRequest request = new UpdateWorkoutDayRequest("Push Day", null, null);
-        when(workoutDayService.updateWorkoutDay(99L, request))
+        when(workoutDayService.updateWorkoutDay(USER_ID, 99L, request))
                 .thenThrow(new ResourceNotFoundException("Workout day not found for id: 99"));
 
         mockMvc.perform(patch("/api/v1/workout-days/99")
+                        .header(USER_HEADER, "1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\": \"Push Day\"}"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.title").value("Resource Not Found"))
                 .andExpect(jsonPath("$.detail").value("Workout day not found for id: 99"));
 
-        verify(workoutDayService).updateWorkoutDay(99L, request);
+        verify(workoutDayService).updateWorkoutDay(USER_ID, 99L, request);
     }
 
     @Test
     void updateWorkoutDay_returnsConflictOnDuplicateResource() throws Exception {
         UpdateWorkoutDayRequest request = new UpdateWorkoutDayRequest(null, 2, null);
-        when(workoutDayService.updateWorkoutDay(1L, request))
+        when(workoutDayService.updateWorkoutDay(USER_ID, 1L, request))
                 .thenThrow(new DuplicateResourceException("Workout day 'Chest & Triceps' or rotation order 2 already exists."));
 
         mockMvc.perform(patch("/api/v1/workout-days/1")
+                        .header(USER_HEADER, "1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"rotationOrder\": 2}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.title").value("Conflict"))
                 .andExpect(jsonPath("$.detail").value("Workout day 'Chest & Triceps' or rotation order 2 already exists."));
 
-        verify(workoutDayService).updateWorkoutDay(1L, request);
+        verify(workoutDayService).updateWorkoutDay(USER_ID, 1L, request);
     }
 
     @Test
     void updateWorkoutDay_returnsConflictWhenArchivingDayWithActiveSession() throws Exception {
         UpdateWorkoutDayRequest request = new UpdateWorkoutDayRequest(null, null, false);
-        when(workoutDayService.updateWorkoutDay(1L, request))
+        when(workoutDayService.updateWorkoutDay(USER_ID, 1L, request))
                 .thenThrow(new InvalidSessionStateException("Cannot archive workout day while an active session is in progress for this day."));
 
         mockMvc.perform(patch("/api/v1/workout-days/1")
+                        .header(USER_HEADER, "1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"isActive\": false}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.title").value("Invalid Session State"))
                 .andExpect(jsonPath("$.detail").value("Cannot archive workout day while an active session is in progress for this day."));
 
-        verify(workoutDayService).updateWorkoutDay(1L, request);
+        verify(workoutDayService).updateWorkoutDay(USER_ID, 1L, request);
     }
 }
