@@ -95,6 +95,12 @@ export function ActiveSessionPage() {
 
   const loadReqSeqRef = useRef(0);
   const loadedSessionIdRef = useRef<number | null>(null);
+  const extraExercisesRef = useRef<LoggerExercise[]>([]);
+  const prMetadataRef = useRef<Record<number, PrBadgeMeta>>({});
+
+  useEffect(() => {
+    extraExercisesRef.current = extraExercises;
+  }, [extraExercises]);
 
   const hydrateBenchmarksForOffDay = useCallback(
     async (
@@ -135,6 +141,8 @@ export function ActiveSessionPage() {
     const isSessionChange = loadedSessionIdRef.current !== sessionId;
     if (isSessionChange) {
       loadedSessionIdRef.current = validSessionId ? sessionId : null;
+      extraExercisesRef.current = [];
+      prMetadataRef.current = {};
       setSession(null);
       setTemplateExercises([]);
       setExtraExercises([]);
@@ -170,9 +178,12 @@ export function ActiveSessionPage() {
       setArchivedExerciseIds(new Set());
       if (detail.status !== 'IN_PROGRESS') {
         clearPrMetadata(sessionId);
+        prMetadataRef.current = {};
         setPrMetadata({});
       } else {
-        setPrMetadata(loadPrMetadata(sessionId));
+        const loadedPr = loadPrMetadata(sessionId);
+        prMetadataRef.current = loadedPr;
+        setPrMetadata(loadedPr);
       }
 
       // Load template day's exercises + last-session benchmarks
@@ -210,15 +221,37 @@ export function ActiveSessionPage() {
         }
       }
 
-      if (seenOffDay.size > 0) {
+      const preservedExtras = isSessionChange
+        ? []
+        : extraExercisesRef.current.filter((ex) => !templateIds.has(ex.id));
+
+      const offDayExerciseIds = new Set<number>(seenOffDay.keys());
+      for (const ex of preservedExtras) {
+        offDayExerciseIds.add(ex.id);
+      }
+
+      if (offDayExerciseIds.size > 0) {
         const initialExtras = Array.from(seenOffDay.values());
         setExtraExercises((prev) => {
           if (isSessionChange) {
             return initialExtras;
           }
+          const prevById = new Map(prev.map((ex) => [ex.id, ex]));
           const merged = new Map<number, LoggerExercise>();
           for (const ex of initialExtras) {
-            merged.set(ex.id, ex);
+            const existing = prevById.get(ex.id);
+            merged.set(
+              ex.id,
+              existing
+                ? {
+                    ...existing,
+                    name: ex.name,
+                    muscleGroup: ex.muscleGroup,
+                    equipmentType: ex.equipmentType,
+                    isOffDay: true,
+                  }
+                : ex,
+            );
           }
           for (const ex of prev) {
             if (!templateIds.has(ex.id) && !merged.has(ex.id)) {
@@ -228,7 +261,7 @@ export function ActiveSessionPage() {
           return Array.from(merged.values());
         });
 
-        // Enrich reloaded off-day exercises with defaultNotes & last-session benchmarks
+        // Enrich reloaded/resynced off-day exercises with defaultNotes & last-session benchmarks
         try {
           const catalog = await api.listExercises();
           if (reqId !== loadReqSeqRef.current) {
@@ -236,7 +269,15 @@ export function ActiveSessionPage() {
           }
           setCatalogExercises(catalog);
           const catalogById = new Map(catalog.map((c) => [c.id, c]));
+
+          // Compute unique home workout days synchronously (no side effects inside setState)
           const daysToFetch = new Set<number>();
+          for (const exerciseId of offDayExerciseIds) {
+            const cat = catalogById.get(exerciseId);
+            if (cat) {
+              daysToFetch.add(cat.workoutDayId);
+            }
+          }
 
           setExtraExercises((prev) =>
             prev.map((ex) => {
@@ -247,12 +288,15 @@ export function ActiveSessionPage() {
                   isArchived: true,
                 };
               }
-              daysToFetch.add(cat.workoutDayId);
               return {
                 ...ex,
+                name: cat.name,
+                muscleGroup: cat.muscleGroup,
+                equipmentType: cat.equipmentType,
                 defaultNotes: cat.defaultNotes,
                 homeWorkoutDayId: cat.workoutDayId,
                 homeWorkoutDayName: cat.workoutDayName,
+                isArchived: false,
               };
             }),
           );
@@ -286,7 +330,7 @@ export function ActiveSessionPage() {
         } catch {
           // Ignore non-critical catalog enrichment error
         }
-      } else if (isSessionChange) {
+      } else {
         setExtraExercises([]);
       }
     } catch (err: unknown) {
@@ -583,17 +627,18 @@ export function ActiveSessionPage() {
         prev ? { ...prev, sets: [...prev.sets, newSetDetail] } : prev,
       );
 
-      setPrMetadata((prev) => {
-        const updated: Record<number, PrBadgeMeta> = {
-          ...prev,
+      if (loadedSessionIdRef.current === session.id) {
+        const updatedPr: Record<number, PrBadgeMeta> = {
+          ...prMetadataRef.current,
           [saved.id]: {
             isPersonalRecord: saved.isPersonalRecord,
             estimated1Rm: saved.estimated1Rm,
           },
         };
-        savePrMetadata(session.id, updated);
-        return updated;
-      });
+        prMetadataRef.current = updatedPr;
+        setPrMetadata(updatedPr);
+        savePrMetadata(session.id, updatedPr);
+      }
 
       setRestTriggerCount((c) => c + 1);
       return true;
@@ -622,15 +667,16 @@ export function ActiveSessionPage() {
           ? { ...prev, sets: prev.sets.filter((s) => s.id !== setId) }
           : prev,
       );
-      setPrMetadata((prev) => {
-        if (!(setId in prev)) {
-          return prev;
-        }
-        const next = { ...prev };
-        delete next[setId];
-        savePrMetadata(session.id, next);
-        return next;
-      });
+      if (
+        loadedSessionIdRef.current === session.id &&
+        setId in prMetadataRef.current
+      ) {
+        const nextPr = { ...prMetadataRef.current };
+        delete nextPr[setId];
+        prMetadataRef.current = nextPr;
+        setPrMetadata(nextPr);
+        savePrMetadata(session.id, nextPr);
+      }
     } catch (err: unknown) {
       if (err instanceof ApiError && (err.status === 409 || err.status === 404)) {
         setError(err);
@@ -654,6 +700,7 @@ export function ActiveSessionPage() {
     try {
       const summary = await api.completeSession(session.id, { notes });
       clearPrMetadata(session.id);
+      prMetadataRef.current = {};
       setCompletedSummary(summary);
       setSession((prev) =>
         prev
@@ -690,6 +737,7 @@ export function ActiveSessionPage() {
     try {
       await api.abandonSession(session.id, { notes });
       clearPrMetadata(session.id);
+      prMetadataRef.current = {};
       navigate('/', { replace: true });
     } catch (err: unknown) {
       setModalMode(null);
