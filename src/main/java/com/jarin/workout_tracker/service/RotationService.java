@@ -19,42 +19,39 @@ public class RotationService {
     private final WorkoutSessionRepository workoutSessionRepository;
     private final WorkoutDayService workoutDayService;
 
-    public RotationService(WorkoutDayRepository workoutDayRepository,WorkoutSessionRepository workoutSessionRepository,WorkoutDayService workoutDayService) {
+    public RotationService(
+            WorkoutDayRepository workoutDayRepository,
+            WorkoutSessionRepository workoutSessionRepository,
+            WorkoutDayService workoutDayService
+    ) {
         this.workoutDayRepository = workoutDayRepository;
         this.workoutSessionRepository = workoutSessionRepository;
         this.workoutDayService = workoutDayService;
     }
 
     @Transactional(readOnly = true)
-    public NextRotation getNextRotation()
-    {
-        Optional<WorkoutSession> activeSession = workoutSessionRepository.findActiveSession();
+    public NextRotation getNextRotation(Long userId) {
+        Optional<WorkoutSession> activeSession = workoutSessionRepository.findActiveSession(userId);
 
-        if(activeSession.isPresent())
-        {
-            WorkoutDay workoutDay = workoutDayRepository.findById(activeSession.get().workoutDayId())
+        if (activeSession.isPresent()) {
+            WorkoutDay workoutDay = workoutDayRepository.findById(userId, activeSession.get().workoutDayId())
                     .orElseThrow(() -> new ResourceNotFoundException("Workout day not found for id: " + activeSession.get().workoutDayId()));
-            WorkoutDayLastSession workoutDayLastSession = workoutDayService.assembleLastSession(workoutDay);
-            return new NextRotation(activeSession.get(),workoutDayLastSession);
+            WorkoutDayLastSession workoutDayLastSession = workoutDayService.assembleLastSession(userId, workoutDay);
+            return new NextRotation(activeSession.get(), workoutDayLastSession);
         }
 
-        List<WorkoutDay> allActive = workoutDayRepository.findAllActive();
+        List<WorkoutDay> allActive = workoutDayRepository.findAllActive(userId);
 
-        if(allActive.isEmpty())
-        {
+        if (allActive.isEmpty()) {
             throw new ResourceNotFoundException("Can not find any active workout days");
         }
 
-        Optional<Integer> latestCompletedRotationOrder = workoutSessionRepository.findLatestCompletedRotationOrder();
+        Optional<Integer> latestCompletedRotationOrder = workoutSessionRepository.findLatestCompletedRotationOrder(userId);
 
         WorkoutDay nextDay;
-        if(latestCompletedRotationOrder.isEmpty())
-        {
+        if (latestCompletedRotationOrder.isEmpty()) {
             nextDay = allActive.getFirst();
-        }
-
-        else
-        {
+        } else {
             int lastOrder = latestCompletedRotationOrder.get();
             WorkoutDay found = allActive.getFirst();
             for (WorkoutDay day : allActive) {
@@ -66,9 +63,8 @@ public class RotationService {
             nextDay = found;
         }
 
-        WorkoutDayLastSession workoutDayLastSession = workoutDayService.assembleLastSession(nextDay);
+        WorkoutDayLastSession workoutDayLastSession = workoutDayService.assembleLastSession(userId, nextDay);
 
         return new NextRotation(null, workoutDayLastSession);
     }
-
 }

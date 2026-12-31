@@ -37,6 +37,7 @@ public class ExerciseService {
     }
 
     public Exercise createExercise(
+            Long userId,
             Long workoutDayId,
             String name,
             String muscleGroup,
@@ -53,11 +54,12 @@ public class ExerciseService {
         }
         String normalizedNotes = normalizeOptionalNotes(defaultNotes);
 
-        if (!workoutDayRepository.existsActiveById(workoutDayId)) {
+        if (!workoutDayRepository.existsActiveById(userId, workoutDayId)) {
             throw new ResourceNotFoundException("Workout day not found for id: " + workoutDayId);
         }
         try {
             return exerciseRepository.createExercise(
+                    userId,
                     workoutDayId,
                     normalizedName,
                     normalizedMuscleGroup,
@@ -70,12 +72,12 @@ public class ExerciseService {
     }
 
     @Transactional
-    public Exercise updateExercise(Long id, UpdateExerciseRequest request) {
+    public Exercise updateExercise(Long userId, Long id, UpdateExerciseRequest request) {
         if (request == null || !request.hasAnyField()) {
             throw new InvalidRequestException("At least one field must be provided to update an exercise.");
         }
 
-        Exercise existing = exerciseRepository.findByIdForUpdate(id)
+        Exercise existing = exerciseRepository.findByIdForUpdate(userId, id)
                 .orElseThrow(() -> new ResourceNotFoundException("Exercise not found for id: " + id));
 
         Long targetWorkoutDayId = existing.workoutDayId();
@@ -83,12 +85,12 @@ public class ExerciseService {
             if (request.workoutDayId() <= 0) {
                 throw new InvalidRequestException("Workout day id must be positive.");
             }
-            if (!workoutDayRepository.existsActiveById(request.workoutDayId())) {
+            if (!workoutDayRepository.existsActiveById(userId, request.workoutDayId())) {
                 throw new ResourceNotFoundException("Workout day not found for id: " + request.workoutDayId());
             }
             targetWorkoutDayId = request.workoutDayId();
         } else if (Boolean.TRUE.equals(request.isActive())
-                && !workoutDayRepository.existsActiveById(existing.workoutDayId())) {
+                && !workoutDayRepository.existsActiveById(userId, existing.workoutDayId())) {
             throw new ResourceConflictException(
                     "Cannot reactivate exercise while its workout day (" + existing.workoutDayId() + ") is archived."
             );
@@ -108,6 +110,7 @@ public class ExerciseService {
 
         try {
             return exerciseRepository.updateExercise(
+                    userId,
                     id,
                     targetWorkoutDayId,
                     targetName,
@@ -124,17 +127,17 @@ public class ExerciseService {
     }
 
     @Transactional(readOnly = true)
-    public ExerciseHistory getExerciseHistory(Long exerciseId) {
-        Exercise exercise = exerciseRepository.findActiveById(exerciseId)
+    public ExerciseHistory getExerciseHistory(Long userId, Long exerciseId) {
+        Exercise exercise = exerciseRepository.findActiveById(userId, exerciseId)
                 .orElseThrow(() -> new ResourceNotFoundException("Exercise not found for id: " + exerciseId));
 
-        List<ExerciseHistoryEntry> entries = exerciseSetRepository.findExerciseHistory(exerciseId);
+        List<ExerciseHistoryEntry> entries = exerciseSetRepository.findExerciseHistory(userId, exerciseId);
         return new ExerciseHistory(exercise, entries);
     }
 
     @Transactional(readOnly = true)
-    public List<ExerciseCatalogItem> listActiveExercises() {
-        return exerciseRepository.findAllActiveWithWorkoutDay();
+    public List<ExerciseCatalogItem> listActiveExercises(Long userId) {
+        return exerciseRepository.findAllActiveWithWorkoutDay(userId);
     }
 
     private String requireNonBlank(String value, String fieldLabel) {

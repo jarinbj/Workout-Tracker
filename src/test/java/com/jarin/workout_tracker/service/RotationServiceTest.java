@@ -29,6 +29,8 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class RotationServiceTest {
 
+    private static final Long USER_ID = 1L;
+
     @Mock
     private WorkoutDayRepository workoutDayRepository;
     @Mock
@@ -47,25 +49,25 @@ class RotationServiceTest {
         WorkoutDay deactivatedDay = new WorkoutDay(2L, "Back & Biceps", 2, false);
         WorkoutDayLastSession expectedLastSession = new WorkoutDayLastSession(deactivatedDay, List.of());
 
-        when(workoutSessionRepository.findActiveSession()).thenReturn(Optional.of(activeSession));
-        when(workoutDayRepository.findById(2L)).thenReturn(Optional.of(deactivatedDay));
-        when(workoutDayService.assembleLastSession(deactivatedDay)).thenReturn(expectedLastSession);
+        when(workoutSessionRepository.findActiveSession(USER_ID)).thenReturn(Optional.of(activeSession));
+        when(workoutDayRepository.findById(USER_ID, 2L)).thenReturn(Optional.of(deactivatedDay));
+        when(workoutDayService.assembleLastSession(USER_ID, deactivatedDay)).thenReturn(expectedLastSession);
 
-        NextRotation result = rotationService.getNextRotation();
+        NextRotation result = rotationService.getNextRotation(USER_ID);
 
         assertEquals(activeSession, result.activeSession());
         assertEquals(expectedLastSession, result.workoutDayLastSession());
-        verify(workoutDayRepository, never()).findAllActive();
-        verify(workoutSessionRepository, never()).findLatestCompletedRotationOrder();
+        verify(workoutDayRepository, never()).findAllActive(USER_ID);
+        verify(workoutSessionRepository, never()).findLatestCompletedRotationOrder(USER_ID);
     }
 
     @Test
     void getNextRotation_throwsNotFoundWhenNoActiveWorkoutDaysExist() {
-        when(workoutSessionRepository.findActiveSession()).thenReturn(Optional.empty());
-        when(workoutDayRepository.findAllActive()).thenReturn(List.of());
+        when(workoutSessionRepository.findActiveSession(USER_ID)).thenReturn(Optional.empty());
+        when(workoutDayRepository.findAllActive(USER_ID)).thenReturn(List.of());
 
-        assertThrows(ResourceNotFoundException.class, () -> rotationService.getNextRotation());
-        verify(workoutSessionRepository, never()).findLatestCompletedRotationOrder();
+        assertThrows(ResourceNotFoundException.class, () -> rotationService.getNextRotation(USER_ID));
+        verify(workoutSessionRepository, never()).findLatestCompletedRotationOrder(USER_ID);
         verifyNoInteractions(workoutDayService);
     }
 
@@ -75,12 +77,12 @@ class RotationServiceTest {
         WorkoutDay day2 = new WorkoutDay(2L, "Back & Biceps", 2, true);
         WorkoutDayLastSession expectedLastSession = new WorkoutDayLastSession(day1, List.of());
 
-        when(workoutSessionRepository.findActiveSession()).thenReturn(Optional.empty());
-        when(workoutDayRepository.findAllActive()).thenReturn(List.of(day1, day2));
-        when(workoutSessionRepository.findLatestCompletedRotationOrder()).thenReturn(Optional.empty());
-        when(workoutDayService.assembleLastSession(day1)).thenReturn(expectedLastSession);
+        when(workoutSessionRepository.findActiveSession(USER_ID)).thenReturn(Optional.empty());
+        when(workoutDayRepository.findAllActive(USER_ID)).thenReturn(List.of(day1, day2));
+        when(workoutSessionRepository.findLatestCompletedRotationOrder(USER_ID)).thenReturn(Optional.empty());
+        when(workoutDayService.assembleLastSession(USER_ID, day1)).thenReturn(expectedLastSession);
 
-        NextRotation result = rotationService.getNextRotation();
+        NextRotation result = rotationService.getNextRotation(USER_ID);
 
         assertNull(result.activeSession());
         assertEquals(expectedLastSession, result.workoutDayLastSession());
@@ -93,12 +95,12 @@ class RotationServiceTest {
         WorkoutDay day3 = new WorkoutDay(3L, "Legs & Lower Body", 3, true);
         WorkoutDayLastSession expectedLastSession = new WorkoutDayLastSession(day2, List.of());
 
-        when(workoutSessionRepository.findActiveSession()).thenReturn(Optional.empty());
-        when(workoutDayRepository.findAllActive()).thenReturn(List.of(day1, day2, day3));
-        when(workoutSessionRepository.findLatestCompletedRotationOrder()).thenReturn(Optional.of(1));
-        when(workoutDayService.assembleLastSession(day2)).thenReturn(expectedLastSession);
+        when(workoutSessionRepository.findActiveSession(USER_ID)).thenReturn(Optional.empty());
+        when(workoutDayRepository.findAllActive(USER_ID)).thenReturn(List.of(day1, day2, day3));
+        when(workoutSessionRepository.findLatestCompletedRotationOrder(USER_ID)).thenReturn(Optional.of(1));
+        when(workoutDayService.assembleLastSession(USER_ID, day2)).thenReturn(expectedLastSession);
 
-        NextRotation result = rotationService.getNextRotation();
+        NextRotation result = rotationService.getNextRotation(USER_ID);
 
         assertNull(result.activeSession());
         assertEquals(day2, result.workoutDayLastSession().workoutDay());
@@ -111,12 +113,12 @@ class RotationServiceTest {
         WorkoutDay day5 = new WorkoutDay(5L, "Cardio & Core", 5, true);
         WorkoutDayLastSession expectedLastSession = new WorkoutDayLastSession(day3, List.of());
 
-        when(workoutSessionRepository.findActiveSession()).thenReturn(Optional.empty());
-        when(workoutDayRepository.findAllActive()).thenReturn(List.of(day1, day3, day5));
-        when(workoutSessionRepository.findLatestCompletedRotationOrder()).thenReturn(Optional.of(1));
-        when(workoutDayService.assembleLastSession(day3)).thenReturn(expectedLastSession);
+        when(workoutSessionRepository.findActiveSession(USER_ID)).thenReturn(Optional.empty());
+        when(workoutDayRepository.findAllActive(USER_ID)).thenReturn(List.of(day1, day3, day5));
+        when(workoutSessionRepository.findLatestCompletedRotationOrder(USER_ID)).thenReturn(Optional.of(1));
+        when(workoutDayService.assembleLastSession(USER_ID, day3)).thenReturn(expectedLastSession);
 
-        NextRotation result = rotationService.getNextRotation();
+        NextRotation result = rotationService.getNextRotation(USER_ID);
 
         assertNull(result.activeSession());
         assertEquals(day3, result.workoutDayLastSession().workoutDay());
@@ -129,12 +131,12 @@ class RotationServiceTest {
         WorkoutDay day5 = new WorkoutDay(5L, "Cardio & Core", 5, true);
         WorkoutDayLastSession expectedLastSession = new WorkoutDayLastSession(day3, List.of());
 
-        when(workoutSessionRepository.findActiveSession()).thenReturn(Optional.empty());
-        when(workoutDayRepository.findAllActive()).thenReturn(List.of(day1, day3, day5));
-        when(workoutSessionRepository.findLatestCompletedRotationOrder()).thenReturn(Optional.of(2));
-        when(workoutDayService.assembleLastSession(day3)).thenReturn(expectedLastSession);
+        when(workoutSessionRepository.findActiveSession(USER_ID)).thenReturn(Optional.empty());
+        when(workoutDayRepository.findAllActive(USER_ID)).thenReturn(List.of(day1, day3, day5));
+        when(workoutSessionRepository.findLatestCompletedRotationOrder(USER_ID)).thenReturn(Optional.of(2));
+        when(workoutDayService.assembleLastSession(USER_ID, day3)).thenReturn(expectedLastSession);
 
-        NextRotation result = rotationService.getNextRotation();
+        NextRotation result = rotationService.getNextRotation(USER_ID);
 
         assertNull(result.activeSession());
         assertEquals(day3, result.workoutDayLastSession().workoutDay());
@@ -147,12 +149,12 @@ class RotationServiceTest {
         WorkoutDay day5 = new WorkoutDay(5L, "Cardio & Core", 5, true);
         WorkoutDayLastSession expectedLastSession = new WorkoutDayLastSession(day1, List.of());
 
-        when(workoutSessionRepository.findActiveSession()).thenReturn(Optional.empty());
-        when(workoutDayRepository.findAllActive()).thenReturn(List.of(day1, day2, day5));
-        when(workoutSessionRepository.findLatestCompletedRotationOrder()).thenReturn(Optional.of(5));
-        when(workoutDayService.assembleLastSession(day1)).thenReturn(expectedLastSession);
+        when(workoutSessionRepository.findActiveSession(USER_ID)).thenReturn(Optional.empty());
+        when(workoutDayRepository.findAllActive(USER_ID)).thenReturn(List.of(day1, day2, day5));
+        when(workoutSessionRepository.findLatestCompletedRotationOrder(USER_ID)).thenReturn(Optional.of(5));
+        when(workoutDayService.assembleLastSession(USER_ID, day1)).thenReturn(expectedLastSession);
 
-        NextRotation result = rotationService.getNextRotation();
+        NextRotation result = rotationService.getNextRotation(USER_ID);
 
         assertNull(result.activeSession());
         assertEquals(day1, result.workoutDayLastSession().workoutDay());

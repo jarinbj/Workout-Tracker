@@ -39,11 +39,11 @@ public class WorkoutDayService {
         this.workoutSessionRepository = workoutSessionRepository;
     }
 
-    public List<WorkoutDay> getActiveWorkoutDays() {
-        return workoutDayRepository.findAllActive();
+    public List<WorkoutDay> getActiveWorkoutDays(Long userId) {
+        return workoutDayRepository.findAllActive(userId);
     }
 
-    public WorkoutDay createWorkoutDay(String name, int rotationOrder) {
+    public WorkoutDay createWorkoutDay(Long userId, String name, int rotationOrder) {
         if (name == null || name.isBlank()) {
             throw new InvalidRequestException("Workout day name must not be blank.");
         }
@@ -52,7 +52,7 @@ public class WorkoutDayService {
         }
         String trimmedName = name.trim();
         try {
-            return workoutDayRepository.createWorkoutDay(trimmedName, rotationOrder);
+            return workoutDayRepository.createWorkoutDay(userId, trimmedName, rotationOrder);
         } catch (DuplicateKeyException e) {
             throw new DuplicateResourceException(
                     "Workout day '" + trimmedName + "' or rotation order " + rotationOrder + " already exists."
@@ -61,16 +61,16 @@ public class WorkoutDayService {
     }
 
     @Transactional
-    public WorkoutDay updateWorkoutDay(Long id, UpdateWorkoutDayRequest request) {
+    public WorkoutDay updateWorkoutDay(Long userId, Long id, UpdateWorkoutDayRequest request) {
         if (request == null || !request.hasAnyField()) {
             throw new InvalidRequestException("At least one field must be provided to update a workout day.");
         }
 
-        WorkoutDay existing = workoutDayRepository.findByIdForUpdate(id)
+        WorkoutDay existing = workoutDayRepository.findByIdForUpdate(userId, id)
                 .orElseThrow(() -> new ResourceNotFoundException("Workout day not found for id: " + id));
 
         if (Boolean.FALSE.equals(request.isActive())
-                && workoutSessionRepository.existsActiveSessionForWorkoutDay(id)) {
+                && workoutSessionRepository.existsActiveSessionForWorkoutDay(userId, id)) {
             throw new InvalidSessionStateException(
                     "Cannot archive workout day while an active session is in progress for this day."
             );
@@ -95,7 +95,7 @@ public class WorkoutDayService {
         boolean targetIsActive = (request.isActive() != null) ? request.isActive() : existing.isActive();
 
         try {
-            return workoutDayRepository.updateWorkoutDay(id, targetName, targetRotationOrder, targetIsActive);
+            return workoutDayRepository.updateWorkoutDay(userId, id, targetName, targetRotationOrder, targetIsActive);
         } catch (DuplicateKeyException e) {
             throw new DuplicateResourceException(
                     "Workout day '" + targetName + "' or rotation order " + targetRotationOrder + " already exists."
@@ -104,31 +104,29 @@ public class WorkoutDayService {
     }
 
     @Transactional(readOnly = true)
-    public WorkoutDayLastSession getLastSessionForWorkoutDay(Long workoutDayId)
-    {
-        WorkoutDay activeById = workoutDayRepository.findActiveById(workoutDayId).orElseThrow(() -> new ResourceNotFoundException("Could not find workout day for id: " + workoutDayId));
-        return assembleLastSession(activeById);
+    public WorkoutDayLastSession getLastSessionForWorkoutDay(Long userId, Long workoutDayId) {
+        WorkoutDay activeById = workoutDayRepository.findActiveById(userId, workoutDayId)
+                .orElseThrow(() -> new ResourceNotFoundException("Could not find workout day for id: " + workoutDayId));
+        return assembleLastSession(userId, activeById);
     }
 
-    WorkoutDayLastSession assembleLastSession(WorkoutDay workoutDay)
-    {
-        List<Exercise> allActiveByWorkoutDayId = exerciseRepository.findAllActiveByWorkoutDayId(workoutDay.id());
+    WorkoutDayLastSession assembleLastSession(Long userId, WorkoutDay workoutDay) {
+        List<Exercise> allActiveByWorkoutDayId = exerciseRepository.findAllActiveByWorkoutDayId(userId, workoutDay.id());
 
         Map<Long, List<LastCompletedExerciseSet>> setsByExerciseId = new HashMap<>();
         for (LastCompletedExerciseSet lastCompletedExerciseSet : exerciseSetRepository
-                .findLastCompletedSetsForWorkoutDay(workoutDay.id())) {
-            setsByExerciseId.computeIfAbsent(lastCompletedExerciseSet.exerciseId(), _ -> new ArrayList<>()).add(lastCompletedExerciseSet);
+                .findLastCompletedSetsForWorkoutDay(userId, workoutDay.id())) {
+            setsByExerciseId.computeIfAbsent(lastCompletedExerciseSet.exerciseId(), _ -> new ArrayList<>())
+                    .add(lastCompletedExerciseSet);
         }
 
         List<ExerciseLastSession> lastSessions = new ArrayList<>();
-        for(Exercise exercise : allActiveByWorkoutDayId)
-        {
+        for (Exercise exercise : allActiveByWorkoutDayId) {
             List<LastCompletedExerciseSet> sets = setsByExerciseId.getOrDefault(exercise.id(), List.of());
 
             Long lastSessionId = null;
             Instant lastPerformedAt = null;
-            if(!sets.isEmpty())
-            {
+            if (!sets.isEmpty()) {
                 lastSessionId = sets.getFirst().sessionId();
                 lastPerformedAt = sets.getFirst().completedAt();
             }

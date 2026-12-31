@@ -19,6 +19,7 @@ public class ExerciseRepository {
     }
 
     public Exercise createExercise(
+            Long userId,
             Long workoutDayId,
             String name,
             String muscleGroup,
@@ -26,11 +27,12 @@ public class ExerciseRepository {
             String defaultNotes
     ) {
         String sql = """
-                INSERT INTO exercises (workout_day_id, name, muscle_group, equipment_type, default_notes)
-                VALUES (:workoutDayId,:name,:muscleGroup,:equipmentType,:defaultNotes)
+                INSERT INTO exercises (user_id, workout_day_id, name, muscle_group, equipment_type, default_notes)
+                VALUES (:userId, :workoutDayId, :name, :muscleGroup, :equipmentType, :defaultNotes)
                 RETURNING id, workout_day_id, name, muscle_group, equipment_type, default_notes, is_active
                 """;
         return jdbcClient.sql(sql)
+                .param("userId", userId)
                 .param("workoutDayId", workoutDayId)
                 .param("name", name)
                 .param("muscleGroup", muscleGroup)
@@ -40,37 +42,43 @@ public class ExerciseRepository {
                 .single();
     }
 
-    public boolean existsActiveById(Long id) {
+    public boolean existsActiveById(Long userId, Long id) {
         String sql = """
                 SELECT EXISTS (
                     SELECT 1
                     FROM exercises e
                     JOIN workout_days wd ON wd.id = e.workout_day_id
                     WHERE e.id = :id
+                      AND e.user_id = :userId
+                      AND wd.user_id = :userId
                       AND e.is_active = TRUE
                       AND wd.is_active = TRUE
                 )
                 """;
         return jdbcClient.sql(sql)
                 .param("id", id)
+                .param("userId", userId)
                 .query(Boolean.class)
                 .single();
     }
 
-    public Optional<Exercise> findByIdForUpdate(Long id) {
+    public Optional<Exercise> findByIdForUpdate(Long userId, Long id) {
         String sql = """
                 SELECT id, workout_day_id, name, muscle_group, equipment_type, default_notes, is_active
                 FROM exercises
                 WHERE id = :id
+                  AND user_id = :userId
                 FOR UPDATE
                 """;
         return jdbcClient.sql(sql)
                 .param("id", id)
+                .param("userId", userId)
                 .query(Exercise.class)
                 .optional();
     }
 
     public Exercise updateExercise(
+            Long userId,
             Long id,
             Long workoutDayId,
             String name,
@@ -88,10 +96,12 @@ public class ExerciseRepository {
                     default_notes = :defaultNotes,
                     is_active = :isActive
                 WHERE id = :id
+                  AND user_id = :userId
                 RETURNING id, workout_day_id, name, muscle_group, equipment_type, default_notes, is_active
                 """;
         return jdbcClient.sql(sql)
                 .param("id", id)
+                .param("userId", userId)
                 .param("workoutDayId", workoutDayId)
                 .param("name", name)
                 .param("muscleGroup", muscleGroup)
@@ -102,34 +112,38 @@ public class ExerciseRepository {
                 .single();
     }
 
-    public Optional<Exercise> findActiveById(Long id) {
+    public Optional<Exercise> findActiveById(Long userId, Long id) {
         String sql = """
                 SELECT id, workout_day_id, name, muscle_group, equipment_type, default_notes, is_active
                 FROM exercises
                 WHERE id = :id
+                  AND user_id = :userId
                   AND is_active = TRUE
                 """;
         return jdbcClient.sql(sql)
                 .param("id", id)
+                .param("userId", userId)
                 .query(Exercise.class)
                 .optional();
     }
 
-    public List<Exercise> findAllActiveByWorkoutDayId(Long workoutDayId) {
+    public List<Exercise> findAllActiveByWorkoutDayId(Long userId, Long workoutDayId) {
         String sql = """
                 SELECT id, workout_day_id, name, muscle_group, equipment_type, default_notes, is_active
                 FROM exercises
-                WHERE is_active = TRUE
-                AND workout_day_id = :workoutDayId
+                WHERE user_id = :userId
+                  AND is_active = TRUE
+                  AND workout_day_id = :workoutDayId
                 ORDER BY id ASC
                 """;
         return jdbcClient.sql(sql)
+                .param("userId", userId)
                 .param("workoutDayId", workoutDayId)
                 .query(Exercise.class)
                 .list();
     }
 
-    public List<ExerciseCatalogItem> findAllActiveWithWorkoutDay() {
+    public List<ExerciseCatalogItem> findAllActiveWithWorkoutDay(Long userId) {
         String sql = """
                 SELECT e.id,
                        e.workout_day_id,
@@ -141,11 +155,14 @@ public class ExerciseRepository {
                        e.is_active
                 FROM exercises e
                 JOIN workout_days wd ON wd.id = e.workout_day_id
-                WHERE e.is_active = TRUE
+                WHERE e.user_id = :userId
+                  AND wd.user_id = :userId
+                  AND e.is_active = TRUE
                   AND wd.is_active = TRUE
                 ORDER BY wd.rotation_order ASC, e.name ASC
                 """;
         return jdbcClient.sql(sql)
+                .param("userId", userId)
                 .query(ExerciseCatalogItem.class)
                 .list();
     }

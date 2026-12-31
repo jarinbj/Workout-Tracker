@@ -17,46 +17,50 @@ public class WorkoutSessionRepository {
         this.jdbcClient = jdbcClient;
     }
 
-    public WorkoutSession createSession(Long workoutDayId, String notes)
-    {
+    public WorkoutSession createSession(Long userId, Long workoutDayId, String notes) {
         String sql = """
-                INSERT INTO workout_sessions (workout_day_id, notes)
-                VALUES (:workoutDayId,:notes)
+                INSERT INTO workout_sessions (user_id, workout_day_id, notes)
+                VALUES (:userId, :workoutDayId, :notes)
                 RETURNING id, workout_day_id, status, started_at, completed_at, notes
                 """;
         return jdbcClient.sql(sql)
+                .param("userId", userId)
                 .param("workoutDayId", workoutDayId)
                 .param("notes", notes)
                 .query(WorkoutSession.class)
                 .single();
     }
-    public Optional<WorkoutSession> findById(Long id)
-    {
-        String sql = """
-                SELECT id, workout_day_id, status, started_at, completed_at, notes FROM workout_sessions WHERE id = :id
-                """;
-        return jdbcClient.sql(sql)
-                .param("id", id)
-                .query(WorkoutSession.class)
-                .optional();
-    }
 
-    public Optional<WorkoutSession> findByIdForUpdate(Long id)
-    {
+    public Optional<WorkoutSession> findById(Long userId, Long id) {
         String sql = """
                 SELECT id, workout_day_id, status, started_at, completed_at, notes
                 FROM workout_sessions
                 WHERE id = :id
-                FOR UPDATE
+                  AND user_id = :userId
                 """;
         return jdbcClient.sql(sql)
                 .param("id", id)
+                .param("userId", userId)
                 .query(WorkoutSession.class)
                 .optional();
     }
 
-    public Optional<SessionHeader> findByIdWithWorkoutDay(Long id)
-    {
+    public Optional<WorkoutSession> findByIdForUpdate(Long userId, Long id) {
+        String sql = """
+                SELECT id, workout_day_id, status, started_at, completed_at, notes
+                FROM workout_sessions
+                WHERE id = :id
+                  AND user_id = :userId
+                FOR UPDATE
+                """;
+        return jdbcClient.sql(sql)
+                .param("id", id)
+                .param("userId", userId)
+                .query(WorkoutSession.class)
+                .optional();
+    }
+
+    public Optional<SessionHeader> findByIdWithWorkoutDay(Long userId, Long id) {
         String sql = """
                 SELECT ws.id,
                        ws.workout_day_id,
@@ -68,22 +72,26 @@ public class WorkoutSessionRepository {
                 FROM workout_sessions ws
                 JOIN workout_days wd ON wd.id = ws.workout_day_id
                 WHERE ws.id = :id
+                  AND ws.user_id = :userId
+                  AND wd.user_id = :userId
                 """;
         return jdbcClient.sql(sql)
                 .param("id", id)
+                .param("userId", userId)
                 .query(SessionHeader.class)
                 .optional();
     }
 
-    public Optional<WorkoutSession> completeSession(Long id, boolean updateNotes, String notes) {
-        return transitionActiveSessionStatus(id, SessionStatus.COMPLETED, updateNotes, notes);
+    public Optional<WorkoutSession> completeSession(Long userId, Long id, boolean updateNotes, String notes) {
+        return transitionActiveSessionStatus(userId, id, SessionStatus.COMPLETED, updateNotes, notes);
     }
 
-    public Optional<WorkoutSession> abandonSession(Long id, boolean updateNotes, String notes) {
-        return transitionActiveSessionStatus(id, SessionStatus.ABANDONED, updateNotes, notes);
+    public Optional<WorkoutSession> abandonSession(Long userId, Long id, boolean updateNotes, String notes) {
+        return transitionActiveSessionStatus(userId, id, SessionStatus.ABANDONED, updateNotes, notes);
     }
 
     private Optional<WorkoutSession> transitionActiveSessionStatus(
+            Long userId,
             Long id,
             SessionStatus targetStatus,
             boolean updateNotes,
@@ -95,6 +103,7 @@ public class WorkoutSessionRepository {
                     completed_at = NOW(),
                     notes = CASE WHEN :updateNotes THEN :notes ELSE notes END
                 WHERE id = :id
+                  AND user_id = :userId
                   AND status = 'IN_PROGRESS'
                 RETURNING id, workout_day_id, status, started_at, completed_at, notes
                 """;
@@ -103,44 +112,54 @@ public class WorkoutSessionRepository {
                 .param("updateNotes", updateNotes)
                 .param("notes", notes)
                 .param("id", id)
+                .param("userId", userId)
                 .query(WorkoutSession.class)
                 .optional();
     }
 
-    public boolean existsActiveSessionForWorkoutDay(Long workoutDayId) {
+    public boolean existsActiveSessionForWorkoutDay(Long userId, Long workoutDayId) {
         String sql = """
                 SELECT EXISTS (
                     SELECT 1
                     FROM workout_sessions
-                    WHERE workout_day_id = :workoutDayId
+                    WHERE user_id = :userId
+                      AND workout_day_id = :workoutDayId
                       AND status = 'IN_PROGRESS'
                 )
                 """;
         return jdbcClient.sql(sql)
+                .param("userId", userId)
                 .param("workoutDayId", workoutDayId)
                 .query(Boolean.class)
                 .single();
     }
 
-    public Optional<WorkoutSession> findActiveSession()
-    {
+    public Optional<WorkoutSession> findActiveSession(Long userId) {
         String sql = """
-                SELECT id, workout_day_id, status, started_at, completed_at, notes FROM workout_sessions WHERE status = 'IN_PROGRESS'
+                SELECT id, workout_day_id, status, started_at, completed_at, notes
+                FROM workout_sessions
+                WHERE user_id = :userId
+                  AND status = 'IN_PROGRESS'
                 """;
         return jdbcClient.sql(sql)
+                .param("userId", userId)
                 .query(WorkoutSession.class)
                 .optional();
     }
 
-    public Optional<Integer> findLatestCompletedRotationOrder()
-    {
+    public Optional<Integer> findLatestCompletedRotationOrder(Long userId) {
         String sql = """
-                SELECT wd.rotation_order FROM workout_days wd
+                SELECT wd.rotation_order
+                FROM workout_days wd
                 JOIN workout_sessions ws ON wd.id = ws.workout_day_id
-                WHERE ws.status = 'COMPLETED'
-                ORDER BY ws.completed_at DESC, ws.id DESC limit 1
+                WHERE ws.user_id = :userId
+                  AND wd.user_id = :userId
+                  AND ws.status = 'COMPLETED'
+                ORDER BY ws.completed_at DESC, ws.id DESC
+                LIMIT 1
                 """;
         return jdbcClient.sql(sql)
+                .param("userId", userId)
                 .query(Integer.class)
                 .optional();
     }

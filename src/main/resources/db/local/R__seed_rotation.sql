@@ -1,14 +1,27 @@
-INSERT INTO workout_days (name, rotation_order)
-VALUES
-    ('Chest & Triceps',        1),
-    ('Back & Biceps',          2),
-    ('Legs & Lower Body',      3),
-    ('Shoulders & Upper Body', 4),
-    ('Cardio & Core',          5)
+INSERT INTO users (name)
+VALUES ('Default User')
+ON CONFLICT (name) DO NOTHING;
+
+INSERT INTO workout_days (user_id, name, rotation_order)
+SELECT
+    u.id,
+    v.name,
+    v.rotation_order
+FROM users u
+CROSS JOIN (
+    VALUES
+        ('Chest & Triceps',        1),
+        ('Back & Biceps',          2),
+        ('Legs & Lower Body',      3),
+        ('Shoulders & Upper Body', 4),
+        ('Cardio & Core',          5)
+) AS v(name, rotation_order)
+WHERE u.name = 'Default User'
 ON CONFLICT DO NOTHING;
 
-INSERT INTO exercises (workout_day_id, name, muscle_group, equipment_type, default_notes)
+INSERT INTO exercises (user_id, workout_day_id, name, muscle_group, equipment_type, default_notes)
 SELECT
+    wd.user_id,
     wd.id,
     v.name,
     v.muscle_group,
@@ -50,6 +63,9 @@ FROM (
              ('Cardio & Core',          'Torso Rotation Machine',                 'Obliques',             'MACHINE',  'Goal: 3 x 12-15 per side'),
              ('Cardio & Core',          'Stair Climber',                          'Cardio',               'CARDIO',   'Goal: 20 mins @ moderate pace')
      ) AS v(day_name, name, muscle_group, equipment_type, default_notes)
-         LEFT JOIN workout_days wd
-                   ON wd.name = v.day_name
+         JOIN users u
+              ON u.name = 'Default User'
+         JOIN workout_days wd
+              ON wd.user_id = u.id
+             AND wd.name = v.day_name
 ON CONFLICT (workout_day_id, name) DO NOTHING;

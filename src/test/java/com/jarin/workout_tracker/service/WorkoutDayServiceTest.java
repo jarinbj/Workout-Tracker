@@ -43,6 +43,9 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class WorkoutDayServiceTest {
 
+    private static final Long USER_ID = 1L;
+    private static final Long OTHER_USER_ID = 2L;
+
     @Mock
     private WorkoutDayRepository workoutDayRepository;
     @Mock
@@ -63,11 +66,11 @@ class WorkoutDayServiceTest {
                 new WorkoutDay(3L, "Legs & Lower Body", 3, true)
         );
 
-        when(workoutDayRepository.findAllActive()).thenReturn(expected);
-        List<WorkoutDay> activeWorkoutDays = workoutDayService.getActiveWorkoutDays();
+        when(workoutDayRepository.findAllActive(USER_ID)).thenReturn(expected);
+        List<WorkoutDay> activeWorkoutDays = workoutDayService.getActiveWorkoutDays(USER_ID);
 
         assertEquals(expected, activeWorkoutDays);
-        verify(workoutDayRepository).findAllActive();
+        verify(workoutDayRepository).findAllActive(USER_ID);
     }
 
     @Test
@@ -80,11 +83,11 @@ class WorkoutDayServiceTest {
         LastCompletedExerciseSet set1 = new LastCompletedExerciseSet(10L, 99L, completedAt, 1, new BigDecimal("130.00"), 10, null);
         LastCompletedExerciseSet set2 = new LastCompletedExerciseSet(10L, 99L, completedAt, 2, new BigDecimal("135.00"), 8, null);
 
-        when(workoutDayRepository.findActiveById(1L)).thenReturn(Optional.of(day));
-        when(exerciseRepository.findAllActiveByWorkoutDayId(1L)).thenReturn(List.of(chestPress, tricepPushdown));
-        when(exerciseSetRepository.findLastCompletedSetsForWorkoutDay(1L)).thenReturn(List.of(set1, set2));
+        when(workoutDayRepository.findActiveById(USER_ID, 1L)).thenReturn(Optional.of(day));
+        when(exerciseRepository.findAllActiveByWorkoutDayId(USER_ID, 1L)).thenReturn(List.of(chestPress, tricepPushdown));
+        when(exerciseSetRepository.findLastCompletedSetsForWorkoutDay(USER_ID, 1L)).thenReturn(List.of(set1, set2));
 
-        WorkoutDayLastSession result = workoutDayService.getLastSessionForWorkoutDay(1L);
+        WorkoutDayLastSession result = workoutDayService.getLastSessionForWorkoutDay(USER_ID, 1L);
 
         assertEquals(day, result.workoutDay());
         assertEquals(2, result.exercises().size());
@@ -103,39 +106,39 @@ class WorkoutDayServiceTest {
     }
 
     @Test
-    void getLastSessionForWorkoutDay_throwsNotFoundWhenDayMissingOrInactive() {
-        when(workoutDayRepository.findActiveById(99L)).thenReturn(Optional.empty());
+    void getLastSessionForWorkoutDay_throwsNotFoundWhenDayMissingInactiveOrBelongsToOtherUser() {
+        when(workoutDayRepository.findActiveById(OTHER_USER_ID, 1L)).thenReturn(Optional.empty());
 
-        assertThrows(ResourceNotFoundException.class, () -> workoutDayService.getLastSessionForWorkoutDay(99L));
+        assertThrows(ResourceNotFoundException.class, () -> workoutDayService.getLastSessionForWorkoutDay(OTHER_USER_ID, 1L));
         verifyNoInteractions(exerciseRepository, exerciseSetRepository);
     }
 
     @Test
     void createWorkoutDay_trimsNameAndReturnsCreatedDay() {
         WorkoutDay expected = new WorkoutDay(6L, "Arms & Abs", 6, true);
-        when(workoutDayRepository.createWorkoutDay("Arms & Abs", 6)).thenReturn(expected);
+        when(workoutDayRepository.createWorkoutDay(USER_ID, "Arms & Abs", 6)).thenReturn(expected);
 
-        WorkoutDay actual = workoutDayService.createWorkoutDay("   Arms & Abs   ", 6);
+        WorkoutDay actual = workoutDayService.createWorkoutDay(USER_ID, "   Arms & Abs   ", 6);
 
         assertEquals(expected, actual);
-        verify(workoutDayRepository).createWorkoutDay("Arms & Abs", 6);
+        verify(workoutDayRepository).createWorkoutDay(USER_ID, "Arms & Abs", 6);
     }
 
     @Test
     void createWorkoutDay_duplicateKey_throwsDuplicateResource() {
-        when(workoutDayRepository.createWorkoutDay("Chest & Triceps", 1))
-                .thenThrow(new DuplicateKeyException("workout_days_name_key"));
+        when(workoutDayRepository.createWorkoutDay(USER_ID, "Chest & Triceps", 1))
+                .thenThrow(new DuplicateKeyException("workout_days_user_id_name_key"));
 
         assertThrows(DuplicateResourceException.class,
-                () -> workoutDayService.createWorkoutDay("  Chest & Triceps  ", 1));
-        verify(workoutDayRepository).createWorkoutDay("Chest & Triceps", 1);
+                () -> workoutDayService.createWorkoutDay(USER_ID, "  Chest & Triceps  ", 1));
+        verify(workoutDayRepository).createWorkoutDay(USER_ID, "Chest & Triceps", 1);
     }
 
     @Test
     void createWorkoutDay_blankNameOrNonPositiveOrder_throwsInvalidRequest() {
-        assertThrows(InvalidRequestException.class, () -> workoutDayService.createWorkoutDay("   ", 1));
-        assertThrows(InvalidRequestException.class, () -> workoutDayService.createWorkoutDay(null, 1));
-        assertThrows(InvalidRequestException.class, () -> workoutDayService.createWorkoutDay("Push", 0));
+        assertThrows(InvalidRequestException.class, () -> workoutDayService.createWorkoutDay(USER_ID, "   ", 1));
+        assertThrows(InvalidRequestException.class, () -> workoutDayService.createWorkoutDay(USER_ID, null, 1));
+        assertThrows(InvalidRequestException.class, () -> workoutDayService.createWorkoutDay(USER_ID, "Push", 0));
 
         verifyNoInteractions(workoutDayRepository);
     }
@@ -145,10 +148,11 @@ class WorkoutDayServiceTest {
         WorkoutDay existing = new WorkoutDay(1L, "Chest & Triceps", 1, true);
         WorkoutDay updated = new WorkoutDay(1L, "Push Day", 1, true);
 
-        when(workoutDayRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(existing));
-        when(workoutDayRepository.updateWorkoutDay(1L, "Push Day", 1, true)).thenReturn(updated);
+        when(workoutDayRepository.findByIdForUpdate(USER_ID, 1L)).thenReturn(Optional.of(existing));
+        when(workoutDayRepository.updateWorkoutDay(USER_ID, 1L, "Push Day", 1, true)).thenReturn(updated);
 
         WorkoutDay actual = workoutDayService.updateWorkoutDay(
+                USER_ID,
                 1L,
                 new UpdateWorkoutDayRequest("  Push Day  ", null, null)
         );
@@ -160,6 +164,7 @@ class WorkoutDayServiceTest {
     @Test
     void updateWorkoutDay_emptyPayload_throwsInvalidRequest() {
         assertThrows(InvalidRequestException.class, () -> workoutDayService.updateWorkoutDay(
+                USER_ID,
                 1L,
                 new UpdateWorkoutDayRequest(null, null, null)
         ));
@@ -168,15 +173,16 @@ class WorkoutDayServiceTest {
     }
 
     @Test
-    void updateWorkoutDay_missingWorkoutDay_throwsNotFound() {
-        when(workoutDayRepository.findByIdForUpdate(99L)).thenReturn(Optional.empty());
+    void updateWorkoutDay_missingOrOtherUsersWorkoutDay_throwsNotFound() {
+        when(workoutDayRepository.findByIdForUpdate(OTHER_USER_ID, 1L)).thenReturn(Optional.empty());
 
         assertThrows(ResourceNotFoundException.class, () -> workoutDayService.updateWorkoutDay(
-                99L,
+                OTHER_USER_ID,
+                1L,
                 new UpdateWorkoutDayRequest("Legs", null, null)
         ));
 
-        verify(workoutDayRepository).findByIdForUpdate(99L);
+        verify(workoutDayRepository).findByIdForUpdate(OTHER_USER_ID, 1L);
         verifyNoInteractions(workoutSessionRepository);
     }
 
@@ -185,33 +191,35 @@ class WorkoutDayServiceTest {
         WorkoutDay existing = new WorkoutDay(5L, "Cardio & Core", 5, true);
         WorkoutDay archived = new WorkoutDay(5L, "Cardio & Core", 5, false);
 
-        when(workoutDayRepository.findByIdForUpdate(5L)).thenReturn(Optional.of(existing));
-        when(workoutSessionRepository.existsActiveSessionForWorkoutDay(5L)).thenReturn(false);
-        when(workoutDayRepository.updateWorkoutDay(5L, "Cardio & Core", 5, false)).thenReturn(archived);
+        when(workoutDayRepository.findByIdForUpdate(USER_ID, 5L)).thenReturn(Optional.of(existing));
+        when(workoutSessionRepository.existsActiveSessionForWorkoutDay(USER_ID, 5L)).thenReturn(false);
+        when(workoutDayRepository.updateWorkoutDay(USER_ID, 5L, "Cardio & Core", 5, false)).thenReturn(archived);
 
         WorkoutDay actual = workoutDayService.updateWorkoutDay(
+                USER_ID,
                 5L,
                 new UpdateWorkoutDayRequest(null, null, false)
         );
 
         assertFalse(actual.isActive());
-        verify(workoutSessionRepository).existsActiveSessionForWorkoutDay(5L);
+        verify(workoutSessionRepository).existsActiveSessionForWorkoutDay(USER_ID, 5L);
     }
 
     @Test
     void updateWorkoutDay_softArchiveWithActiveSession_throwsInvalidSessionState() {
         WorkoutDay existing = new WorkoutDay(1L, "Chest & Triceps", 1, true);
 
-        when(workoutDayRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(existing));
-        when(workoutSessionRepository.existsActiveSessionForWorkoutDay(1L)).thenReturn(true);
+        when(workoutDayRepository.findByIdForUpdate(USER_ID, 1L)).thenReturn(Optional.of(existing));
+        when(workoutSessionRepository.existsActiveSessionForWorkoutDay(USER_ID, 1L)).thenReturn(true);
 
         assertThrows(InvalidSessionStateException.class, () -> workoutDayService.updateWorkoutDay(
+                USER_ID,
                 1L,
                 new UpdateWorkoutDayRequest(null, null, false)
         ));
 
-        verify(workoutSessionRepository).existsActiveSessionForWorkoutDay(1L);
-        verify(workoutDayRepository, never()).updateWorkoutDay(any(), any(), anyInt(), anyBoolean());
+        verify(workoutSessionRepository).existsActiveSessionForWorkoutDay(USER_ID, 1L);
+        verify(workoutDayRepository, never()).updateWorkoutDay(any(), any(), any(), anyInt(), anyBoolean());
     }
 
     @Test
@@ -219,10 +227,11 @@ class WorkoutDayServiceTest {
         WorkoutDay archived = new WorkoutDay(5L, "Cardio & Core", 5, false);
         WorkoutDay reactivated = new WorkoutDay(5L, "Cardio & Core", 6, true);
 
-        when(workoutDayRepository.findByIdForUpdate(5L)).thenReturn(Optional.of(archived));
-        when(workoutDayRepository.updateWorkoutDay(5L, "Cardio & Core", 6, true)).thenReturn(reactivated);
+        when(workoutDayRepository.findByIdForUpdate(USER_ID, 5L)).thenReturn(Optional.of(archived));
+        when(workoutDayRepository.updateWorkoutDay(USER_ID, 5L, "Cardio & Core", 6, true)).thenReturn(reactivated);
 
         WorkoutDay actual = workoutDayService.updateWorkoutDay(
+                USER_ID,
                 5L,
                 new UpdateWorkoutDayRequest(null, 6, true)
         );
@@ -236,11 +245,12 @@ class WorkoutDayServiceTest {
     void updateWorkoutDay_duplicateKey_throwsDuplicateResource() {
         WorkoutDay existing = new WorkoutDay(2L, "Back & Biceps", 2, true);
 
-        when(workoutDayRepository.findByIdForUpdate(2L)).thenReturn(Optional.of(existing));
-        when(workoutDayRepository.updateWorkoutDay(2L, "Back & Biceps", 1, true))
-                .thenThrow(new DuplicateKeyException("workout_days_rotation_order_key"));
+        when(workoutDayRepository.findByIdForUpdate(USER_ID, 2L)).thenReturn(Optional.of(existing));
+        when(workoutDayRepository.updateWorkoutDay(USER_ID, 2L, "Back & Biceps", 1, true))
+                .thenThrow(new DuplicateKeyException("workout_days_user_id_rotation_order_key"));
 
         assertThrows(DuplicateResourceException.class, () -> workoutDayService.updateWorkoutDay(
+                USER_ID,
                 2L,
                 new UpdateWorkoutDayRequest(null, 1, null)
         ));

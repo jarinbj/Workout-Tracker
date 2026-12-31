@@ -1,10 +1,13 @@
 package com.jarin.workout_tracker.api.v1;
 
+import com.jarin.workout_tracker.config.UserContextInterceptor;
 import com.jarin.workout_tracker.domain.MuscleGroupVolume;
 import com.jarin.workout_tracker.domain.WeeklyVolume;
 import com.jarin.workout_tracker.exception.GlobalExceptionHandler;
 import com.jarin.workout_tracker.exception.InvalidRequestException;
 import com.jarin.workout_tracker.service.StatsService;
+import com.jarin.workout_tracker.service.UserService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -28,11 +31,22 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import(GlobalExceptionHandler.class)
 class StatsControllerTest {
 
+    private static final Long USER_ID = 1L;
+    private static final String USER_HEADER = UserContextInterceptor.USER_ID_HEADER;
+
     @Autowired
     private MockMvc mockMvc;
 
     @MockitoBean
     private StatsService statsService;
+
+    @MockitoBean
+    private UserService userService;
+
+    @BeforeEach
+    void setUpUser() {
+        when(userService.existsById(USER_ID)).thenReturn(true);
+    }
 
     @Test
     void getWeeklyVolume_returnsOkWithWeeklyVolumePayload() throws Exception {
@@ -48,9 +62,10 @@ class StatsControllerTest {
                         new MuscleGroupVolume("Core", 1, BigDecimal.ZERO)
                 )
         );
-        when(statsService.getWeeklyVolume(weekStart, 1, null)).thenReturn(weeklyVolume);
+        when(statsService.getWeeklyVolume(USER_ID, weekStart, 1, null)).thenReturn(weeklyVolume);
 
         mockMvc.perform(get("/api/v1/stats/weekly-volume")
+                        .header(USER_HEADER, "1")
                         .param("weekStart", "2026-12-14")
                         .param("minSets", "1"))
                 .andExpect(status().isOk())
@@ -67,7 +82,7 @@ class StatsControllerTest {
                 .andExpect(jsonPath("$.muscleGroups[1].totalSets").value(1))
                 .andExpect(jsonPath("$.muscleGroups[1].totalVolumeLbs").value(0));
 
-        verify(statsService).getWeeklyVolume(weekStart, 1, null);
+        verify(statsService).getWeeklyVolume(USER_ID, weekStart, 1, null);
     }
 
     @Test
@@ -81,9 +96,10 @@ class StatsControllerTest {
                 0,
                 List.of(new MuscleGroupVolume("Back", 6, new BigDecimal("9000.00")))
         );
-        when(statsService.getWeeklyVolume(weekStart, 0, "America/Denver")).thenReturn(weeklyVolume);
+        when(statsService.getWeeklyVolume(USER_ID, weekStart, 0, "America/Denver")).thenReturn(weeklyVolume);
 
         mockMvc.perform(get("/api/v1/stats/weekly-volume")
+                        .header(USER_HEADER, "1")
                         .param("weekStart", "2026-12-21")
                         .param("timeZone", "America/Denver"))
                 .andExpect(status().isOk())
@@ -94,12 +110,14 @@ class StatsControllerTest {
                 .andExpect(jsonPath("$.minSets").value(0))
                 .andExpect(jsonPath("$.muscleGroups[0].muscleGroup").value("Back"));
 
-        verify(statsService).getWeeklyVolume(weekStart, 0, "America/Denver");
+        verify(statsService).getWeeklyVolume(USER_ID, weekStart, 0, "America/Denver");
     }
 
     @Test
     void getWeeklyVolume_returnsBadRequestForMalformedWeekStart() throws Exception {
-        mockMvc.perform(get("/api/v1/stats/weekly-volume").param("weekStart", "not-a-date"))
+        mockMvc.perform(get("/api/v1/stats/weekly-volume")
+                        .header(USER_HEADER, "1")
+                        .param("weekStart", "not-a-date"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.title").value("Invalid Parameter"))
                 .andExpect(jsonPath("$.detail").value("Invalid value for parameter 'weekStart'."));
@@ -109,7 +127,9 @@ class StatsControllerTest {
 
     @Test
     void getWeeklyVolume_returnsBadRequestForNegativeMinSets() throws Exception {
-        mockMvc.perform(get("/api/v1/stats/weekly-volume").param("minSets", "-1"))
+        mockMvc.perform(get("/api/v1/stats/weekly-volume")
+                        .header(USER_HEADER, "1")
+                        .param("minSets", "-1"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.title").value("Validation Failed"))
                 .andExpect(jsonPath("$.errors.minSets").value("minSets must be greater than or equal to 0"));
@@ -119,14 +139,16 @@ class StatsControllerTest {
 
     @Test
     void getWeeklyVolume_returnsBadRequestWhenServiceThrowsInvalidRequestException() throws Exception {
-        when(statsService.getWeeklyVolume(null, 0, "Mars/Olympus_Mons"))
+        when(statsService.getWeeklyVolume(USER_ID, null, 0, "Mars/Olympus_Mons"))
                 .thenThrow(new InvalidRequestException("Invalid timeZone: 'Mars/Olympus_Mons'"));
 
-        mockMvc.perform(get("/api/v1/stats/weekly-volume").param("timeZone", "Mars/Olympus_Mons"))
+        mockMvc.perform(get("/api/v1/stats/weekly-volume")
+                        .header(USER_HEADER, "1")
+                        .param("timeZone", "Mars/Olympus_Mons"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.title").value("Invalid Request"))
                 .andExpect(jsonPath("$.detail").value("Invalid timeZone: 'Mars/Olympus_Mons'"));
 
-        verify(statsService).getWeeklyVolume(null, 0, "Mars/Olympus_Mons");
+        verify(statsService).getWeeklyVolume(USER_ID, null, 0, "Mars/Olympus_Mons");
     }
 }

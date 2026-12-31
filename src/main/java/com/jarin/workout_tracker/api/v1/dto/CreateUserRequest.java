@@ -1,0 +1,11 @@
+package com.jarin.workout_tracker.api.v1.dto;
+
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+
+public record CreateUserRequest(
+        @NotBlank(message = "User name must not be blank.")
+        @Size(max = 80, message = "User name must be at most 80 characters.")
+        String name
+) {
+}

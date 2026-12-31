@@ -4,11 +4,13 @@ import com.jarin.workout_tracker.api.v1.dto.ActiveSessionSummaryResponse;
 import com.jarin.workout_tracker.api.v1.dto.ExerciseLastSessionResponse;
 import com.jarin.workout_tracker.api.v1.dto.NextRotationResponse;
 import com.jarin.workout_tracker.api.v1.dto.WorkoutDayResponse;
+import com.jarin.workout_tracker.config.UserContextInterceptor;
 import com.jarin.workout_tracker.domain.NextRotation;
 import com.jarin.workout_tracker.domain.WorkoutDay;
 import com.jarin.workout_tracker.domain.WorkoutSession;
 import com.jarin.workout_tracker.service.RotationService;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -25,8 +27,10 @@ public class RotationController {
     }
 
     @GetMapping("/next")
-    public NextRotationResponse getNextRotation() {
-        NextRotation nextRotation = rotationService.getNextRotation();
+    public NextRotationResponse getNextRotation(
+            @RequestAttribute(UserContextInterceptor.USER_ID_ATTRIBUTE) Long userId
+    ) {
+        NextRotation nextRotation = rotationService.getNextRotation(userId);
 
         WorkoutSession activeSession = nextRotation.activeSession();
         ActiveSessionSummaryResponse activeSessionResponse = (activeSession != null)

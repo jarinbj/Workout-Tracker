@@ -20,10 +20,12 @@ public class ExerciseSetRepository {
         this.jdbcClient = jdbcClient;
     }
 
-    public int findNextSetNumber(Long sessionId, Long exerciseId)
-    {
+    public int findNextSetNumber(Long sessionId, Long exerciseId) {
         String sql = """
-                SELECT COALESCE(MAX(set_number), 0) + 1 FROM exercise_sets WHERE session_id = :sessionId AND exercise_id = :exerciseId
+                SELECT COALESCE(MAX(set_number), 0) + 1
+                FROM exercise_sets
+                WHERE session_id = :sessionId
+                  AND exercise_id = :exerciseId
                 """;
         return jdbcClient.sql(sql)
                 .param("sessionId", sessionId)
@@ -32,13 +34,13 @@ public class ExerciseSetRepository {
                 .single();
     }
 
-    public Optional<BigDecimal> findRunningPrE1rm(Long exerciseId)
-    {
+    public Optional<BigDecimal> findRunningPrE1rm(Long userId, Long exerciseId) {
         String sql = """
                 SELECT ROUND(MAX(CASE WHEN es.reps = 1 THEN es.weight_lbs ELSE es.weight_lbs * (30 + es.reps) / 30.0 END), 2)
                 FROM exercise_sets es
                 JOIN workout_sessions ws ON ws.id = es.session_id
                 WHERE es.exercise_id = :exerciseId
+                  AND ws.user_id = :userId
                   AND es.weight_lbs IS NOT NULL
                   AND es.weight_lbs > 0
                   AND es.reps IS NOT NULL
@@ -46,16 +48,23 @@ public class ExerciseSetRepository {
                 HAVING COUNT(*) FILTER (WHERE ws.status = 'COMPLETED') > 0
                 """;
         return jdbcClient.sql(sql)
+                .param("userId", userId)
                 .param("exerciseId", exerciseId)
                 .query(BigDecimal.class)
                 .optional();
     }
 
-    public ExerciseSet createSet(Long sessionId, Long exerciseId, int setNumber, BigDecimal weightLbs, Integer reps, Integer durationSeconds)
-    {
+    public ExerciseSet createSet(
+            Long sessionId,
+            Long exerciseId,
+            int setNumber,
+            BigDecimal weightLbs,
+            Integer reps,
+            Integer durationSeconds
+    ) {
         String sql = """
                 INSERT INTO exercise_sets (session_id, exercise_id, set_number, weight_lbs, reps, duration_seconds, logged_at)
-                VALUES (:sessionId,:exerciseId,:setNumber,:weightLbs,:reps,:durationSeconds,now())
+                VALUES (:sessionId, :exerciseId, :setNumber, :weightLbs, :reps, :durationSeconds, NOW())
                 RETURNING id, session_id, exercise_id, set_number, weight_lbs, reps, duration_seconds, logged_at
                 """;
         return jdbcClient.sql(sql)
@@ -69,19 +78,23 @@ public class ExerciseSetRepository {
                 .single();
     }
 
-    public SessionStats getSessionStats(Long sessionId)
-    {
+    public SessionStats getSessionStats(Long userId, Long sessionId) {
         String sql = """
-                SELECT count(*) as total_sets, COALESCE(SUM(weight_lbs * reps), 0) AS total_volume FROM exercise_sets WHERE session_id = :sessionId
+                SELECT COUNT(*) AS total_sets,
+                       COALESCE(SUM(es.weight_lbs * es.reps), 0) AS total_volume
+                FROM exercise_sets es
+                JOIN workout_sessions ws ON ws.id = es.session_id
+                WHERE es.session_id = :sessionId
+                  AND ws.user_id = :userId
                 """;
         return jdbcClient.sql(sql)
+                .param("userId", userId)
                 .param("sessionId", sessionId)
                 .query(SessionStats.class)
                 .single();
     }
 
-    public List<LastCompletedExerciseSet> findLastCompletedSetsForWorkoutDay(Long workoutDayId)
-    {
+    public List<LastCompletedExerciseSet> findLastCompletedSetsForWorkoutDay(Long userId, Long workoutDayId) {
         String sql = """
                         WITH ranked_sets AS (
                             SELECT
@@ -93,7 +106,9 @@ public class ExerciseSetRepository {
                             FROM exercise_sets es
                             JOIN workout_sessions ws ON ws.id = es.session_id
                             JOIN exercises e ON e.id = es.exercise_id
-                            WHERE ws.status ='COMPLETED'
+                            WHERE ws.status = 'COMPLETED'
+                              AND ws.user_id = :userId
+                              AND e.user_id = :userId
                               AND e.workout_day_id = :workoutDayId
                               AND e.is_active = TRUE
                         )
@@ -104,12 +119,13 @@ public class ExerciseSetRepository {
                         ORDER BY exercise_id ASC, set_number ASC
                 """;
         return jdbcClient.sql(sql)
+                .param("userId", userId)
                 .param("workoutDayId", workoutDayId)
                 .query(LastCompletedExerciseSet.class)
                 .list();
     }
 
-    public List<ExerciseHistoryEntry> findExerciseHistory(Long exerciseId) {
+    public List<ExerciseHistoryEntry> findExerciseHistory(Long userId, Long exerciseId) {
         String sql = """
                 WITH session_aggregates AS (
                     SELECT
@@ -123,6 +139,8 @@ public class ExerciseSetRepository {
                     JOIN workout_sessions ws ON ws.id = es.session_id
                     JOIN workout_days wd ON wd.id = ws.workout_day_id
                     WHERE es.exercise_id = :exerciseId
+                      AND ws.user_id = :userId
+                      AND wd.user_id = :userId
                       AND ws.status = 'COMPLETED'
                     GROUP BY ws.id, ws.completed_at, wd.name
                 )
@@ -143,12 +161,13 @@ public class ExerciseSetRepository {
                 ORDER BY completed_at ASC, session_id ASC
                 """;
         return jdbcClient.sql(sql)
+                .param("userId", userId)
                 .param("exerciseId", exerciseId)
                 .query(ExerciseHistoryEntry.class)
                 .list();
     }
 
-    public List<SessionSetDetail> findSetsBySessionId(Long sessionId) {
+    public List<SessionSetDetail> findSetsBySessionId(Long userId, Long sessionId) {
         String sql = """
                 SELECT es.id,
                        es.exercise_id,
@@ -161,23 +180,31 @@ public class ExerciseSetRepository {
                        es.duration_seconds,
                        es.logged_at
                 FROM exercise_sets es
+                JOIN workout_sessions ws ON ws.id = es.session_id
                 JOIN exercises e ON e.id = es.exercise_id
                 WHERE es.session_id = :sessionId
+                  AND ws.user_id = :userId
+                  AND e.user_id = :userId
                 ORDER BY es.logged_at ASC, es.id ASC
                 """;
         return jdbcClient.sql(sql)
+                .param("userId", userId)
                 .param("sessionId", sessionId)
                 .query(SessionSetDetail.class)
                 .list();
     }
 
-    public int deleteByIdAndSessionId(Long sessionId, Long setId) {
+    public int deleteByIdAndSessionId(Long userId, Long sessionId, Long setId) {
         String sql = """
-                DELETE FROM exercise_sets
-                WHERE id = :setId
-                  AND session_id = :sessionId
+                DELETE FROM exercise_sets es
+                USING workout_sessions ws
+                WHERE es.session_id = ws.id
+                  AND es.id = :setId
+                  AND es.session_id = :sessionId
+                  AND ws.user_id = :userId
                 """;
         return jdbcClient.sql(sql)
+                .param("userId", userId)
                 .param("sessionId", sessionId)
                 .param("setId", setId)
                 .update();
