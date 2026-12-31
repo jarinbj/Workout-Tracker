@@ -156,6 +156,7 @@ export interface ExerciseCatalogItemResponse {
   id: number;
   workoutDayId: number;
   workoutDayName: string;
+  workoutDayIsActive: boolean;
   name: string;
   muscleGroup: string;
   equipmentType: EquipmentType;

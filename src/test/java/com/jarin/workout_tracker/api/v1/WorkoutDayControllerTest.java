@@ -63,6 +63,60 @@ class WorkoutDayControllerTest {
     }
 
     @Test
+    void getWorkoutDays_defaultReturnsActiveDaysOnly() throws Exception {
+        when(workoutDayService.getWorkoutDays(USER_ID, false)).thenReturn(List.of(
+                new WorkoutDay(1L, "Chest & Triceps", 1, true),
+                new WorkoutDay(2L, "Back & Biceps", 2, true)
+        ));
+
+        mockMvc.perform(get("/api/v1/workout-days")
+                        .header(USER_HEADER, "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].id").value(1))
+                .andExpect(jsonPath("$[0].name").value("Chest & Triceps"))
+                .andExpect(jsonPath("$[0].rotationOrder").value(1))
+                .andExpect(jsonPath("$[0].isActive").value(true))
+                .andExpect(jsonPath("$[1].id").value(2))
+                .andExpect(jsonPath("$[1].isActive").value(true));
+
+        verify(workoutDayService).getWorkoutDays(USER_ID, false);
+    }
+
+    @Test
+    void getWorkoutDays_includeArchivedTrue_returnsActiveAndArchivedDays() throws Exception {
+        when(workoutDayService.getWorkoutDays(USER_ID, true)).thenReturn(List.of(
+                new WorkoutDay(1L, "Chest & Triceps", 1, true),
+                new WorkoutDay(5L, "Cardio & Core", 5, false)
+        ));
+
+        mockMvc.perform(get("/api/v1/workout-days")
+                        .param("includeArchived", "true")
+                        .header(USER_HEADER, "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].id").value(1))
+                .andExpect(jsonPath("$[0].isActive").value(true))
+                .andExpect(jsonPath("$[1].id").value(5))
+                .andExpect(jsonPath("$[1].name").value("Cardio & Core"))
+                .andExpect(jsonPath("$[1].isActive").value(false));
+
+        verify(workoutDayService).getWorkoutDays(USER_ID, true);
+    }
+
+    @Test
+    void getWorkoutDays_invalidIncludeArchivedParam_returnsBadRequestProblemDetail() throws Exception {
+        mockMvc.perform(get("/api/v1/workout-days")
+                        .param("includeArchived", "notabool")
+                        .header(USER_HEADER, "1"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Invalid Parameter"))
+                .andExpect(jsonPath("$.detail").value("Invalid value for parameter 'includeArchived'."));
+
+        verifyNoInteractions(workoutDayService);
+    }
+
+    @Test
     void getWorkoutDays_missingUserHeader_returnsBadRequestProblemDetail() throws Exception {
         mockMvc.perform(get("/api/v1/workout-days"))
                 .andExpect(status().isBadRequest())

@@ -136,7 +136,10 @@ public class ExerciseService {
     }
 
     @Transactional(readOnly = true)
-    public List<ExerciseCatalogItem> listActiveExercises(Long userId) {
+    public List<ExerciseCatalogItem> listExercises(Long userId, boolean includeArchived) {
+        if (includeArchived) {
+            return exerciseRepository.findAllWithWorkoutDay(userId);
+        }
         return exerciseRepository.findAllActiveWithWorkoutDay(userId);
     }
 

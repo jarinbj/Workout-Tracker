@@ -160,8 +160,13 @@ export const api = {
     return request<NextRotationResponse>('/api/v1/rotation/next');
   },
 
-  getWorkoutDays(): Promise<WorkoutDayResponse[]> {
-    return request<WorkoutDayResponse[]>('/api/v1/workout-days');
+  getWorkoutDays(options?: {
+    includeArchived?: boolean;
+  }): Promise<WorkoutDayResponse[]> {
+    const path = options?.includeArchived
+      ? '/api/v1/workout-days?includeArchived=true'
+      : '/api/v1/workout-days';
+    return request<WorkoutDayResponse[]>(path);
   },
 
   createWorkoutDay(
@@ -191,8 +196,13 @@ export const api = {
     );
   },
 
-  listExercises(): Promise<ExerciseCatalogItemResponse[]> {
-    return request<ExerciseCatalogItemResponse[]>('/api/v1/exercises');
+  listExercises(options?: {
+    includeArchived?: boolean;
+  }): Promise<ExerciseCatalogItemResponse[]> {
+    const path = options?.includeArchived
+      ? '/api/v1/exercises?includeArchived=true'
+      : '/api/v1/exercises';
+    return request<ExerciseCatalogItemResponse[]>(path);
   },
 
   createExercise(payload: CreateExerciseRequest): Promise<ExerciseResponse> {
