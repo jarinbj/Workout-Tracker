@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Clock,
   PlusCircle,
+  User,
   XCircle,
 } from 'lucide-react';
 import { ApiError, api } from '../api/client';
@@ -33,6 +34,7 @@ import {
   SessionActionModal,
   type SessionModalMode,
 } from '../components/SessionActionModal';
+import { useUser } from '../context/UserContext';
 import { formatElapsedSince } from '../utils/format';
 import {
   clearPrMetadata,
@@ -44,6 +46,7 @@ import {
 export function ActiveSessionPage() {
   const { sessionId: sessionIdParam } = useParams<{ sessionId: string }>();
   const navigate = useNavigate();
+  const { currentUser } = useUser();
 
   const sessionId = Number(sessionIdParam);
   const validSessionId = Number.isInteger(sessionId) && sessionId > 0;
@@ -722,24 +725,43 @@ export function ActiveSessionPage() {
               <h1 className="truncate text-sm font-bold text-white">
                 {session?.workoutDayName ?? 'Active Session'}
               </h1>
-              {session && (
-                <div className="mt-0.5 flex items-center gap-2 text-xs text-slate-400">
+              {session ? (
+                <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-slate-400">
                   {isInProgress ? (
-                    <span className="inline-flex items-center gap-1 font-mono font-semibold text-emerald-400 tabular-nums">
+                    <span className="inline-flex shrink-0 items-center gap-1 font-mono font-semibold text-emerald-400 tabular-nums">
                       <Clock className="h-3 w-3" />
                       {formatElapsedSince(session.startedAt, nowMs)}
                     </span>
                   ) : (
-                    <span className="font-semibold uppercase text-amber-300">
+                    <span className="shrink-0 font-semibold uppercase text-amber-300">
                       {session.status}
                     </span>
                   )}
-                  <span>·</span>
-                  <span>
+                  <span className="shrink-0">·</span>
+                  <span className="shrink-0">
                     {session.sets.length}{' '}
                     {session.sets.length === 1 ? 'set' : 'sets'}
                   </span>
+                  {currentUser && (
+                    <>
+                      <span className="shrink-0">·</span>
+                      <span
+                        className="inline-flex min-w-0 items-center gap-1 text-slate-300"
+                        title={`Active profile: ${currentUser.name}`}
+                      >
+                        <User className="h-3 w-3 shrink-0 text-emerald-400/80" />
+                        <span className="truncate">{currentUser.name}</span>
+                      </span>
+                    </>
+                  )}
                 </div>
+              ) : (
+                currentUser && (
+                  <div className="mt-0.5 inline-flex max-w-full items-center gap-1 text-xs text-slate-400">
+                    <User className="h-3 w-3 shrink-0 text-emerald-400/80" />
+                    <span className="truncate">{currentUser.name}</span>
+                  </div>
+                )
               )}
             </div>
           </div>

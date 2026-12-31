@@ -2,6 +2,7 @@ import type {
   AbandonSessionRequest,
   CompleteSessionRequest,
   CreateExerciseRequest,
+  CreateUserRequest,
   CreateWorkoutDayRequest,
   ExerciseCatalogItemResponse,
   ExerciseHistoryResponse,
@@ -15,11 +16,33 @@ import type {
   SessionSummaryResponse,
   StartSessionRequest,
   UpdateExerciseRequest,
+  UpdateUserRequest,
   UpdateWorkoutDayRequest,
+  UserResponse,
   WeeklyVolumeResponse,
   WorkoutDayLastSessionResponse,
   WorkoutDayResponse,
 } from './types';
+
+let activeUserId: number | null = null;
+
+export function setActiveUserId(userId: number | null): void {
+  activeUserId = userId;
+}
+
+function isUserScopedPath(path: string): boolean {
+  if (path === '/api/v1/health' || path.startsWith('/api/v1/health?')) {
+    return false;
+  }
+  if (
+    path === '/api/v1/users' ||
+    path.startsWith('/api/v1/users/') ||
+    path.startsWith('/api/v1/users?')
+  ) {
+    return false;
+  }
+  return path.startsWith('/api/v1/');
+}
 
 export class ApiError extends Error {
   readonly status: number;
@@ -67,6 +90,18 @@ async function parseError(response: Response): Promise<ApiError> {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const userHeaders: Record<string, string> = {};
+  if (isUserScopedPath(path)) {
+    if (activeUserId === null) {
+      throw new ApiError(
+        400,
+        'Profile Required',
+        'Select or create a profile before loading workout data.',
+      );
+    }
+    userHeaders['X-User-Id'] = String(activeUserId);
+  }
+
   let response: Response;
   try {
     response = await fetch(path, {
@@ -76,6 +111,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
         ...(init?.body !== undefined
           ? { 'Content-Type': 'application/json' }
           : {}),
+        ...userHeaders,
         ...init?.headers,
       },
     });
@@ -99,6 +135,27 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  listUsers(): Promise<UserResponse[]> {
+    return request<UserResponse[]>('/api/v1/users');
+  },
+
+  createUser(payload: CreateUserRequest): Promise<UserResponse> {
+    return request<UserResponse>('/api/v1/users', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  updateUser(
+    userId: number,
+    payload: UpdateUserRequest,
+  ): Promise<UserResponse> {
+    return request<UserResponse>(`/api/v1/users/${userId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  },
+
   getNextRotation(): Promise<NextRotationResponse> {
     return request<NextRotationResponse>('/api/v1/rotation/next');
   },
