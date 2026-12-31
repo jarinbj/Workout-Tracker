@@ -21,6 +21,8 @@ import { BottomNav } from '../components/BottomNav';
 import { ErrorBanner } from '../components/ErrorBanner';
 import { ProfileSwitcher } from '../components/ProfileSwitcher';
 import {
+  formatDuration,
+  formatDurationDelta,
   formatEquipmentLabel,
   formatRelativeDate,
   formatSessionDate,
@@ -216,6 +218,29 @@ export function HistoryPage() {
     return max;
   }, [history]);
 
+  const bestTopDuration = useMemo(() => {
+    if (!history) {
+      return null;
+    }
+    let max: number | null = null;
+    for (const entry of history.history) {
+      if (
+        entry.topDurationSeconds !== null &&
+        (max === null || entry.topDurationSeconds > max)
+      ) {
+        max = entry.topDurationSeconds;
+      }
+    }
+    return max;
+  }, [history]);
+
+  const hasAnyWeightedVolume = useMemo(() => {
+    if (!history) {
+      return false;
+    }
+    return history.history.some((entry) => entry.totalVolumeLbs > 0);
+  }, [history]);
+
   const isRefreshing = catalogLoading || historyLoading;
 
   return (
@@ -388,14 +413,40 @@ export function HistoryPage() {
                         </p>
                       </div>
                       <div className="rounded-xl bg-slate-950/70 px-2 py-2">
-                        <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                          Best Top
-                        </p>
-                        <p className="mt-0.5 font-mono text-base font-bold text-emerald-300 tabular-nums">
-                          {bestTopWeight !== null
-                            ? `${formatWeight(bestTopWeight)} lb`
-                            : '—'}
-                        </p>
+                        {bestTopDuration !== null && !hasAnyWeightedVolume ? (
+                          <>
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                              Best Time
+                            </p>
+                            <p className="mt-0.5 font-mono text-base font-bold text-emerald-300 tabular-nums">
+                              {formatDuration(bestTopDuration)}
+                            </p>
+                            {bestTopWeight !== null && bestTopWeight > 0 && (
+                              <p className="mt-0.5 font-mono text-[10px] text-slate-400 tabular-nums">
+                                {history.equipmentType === 'BODYWEIGHT'
+                                  ? '+'
+                                  : ''}
+                                {formatWeight(bestTopWeight)} lb top
+                              </p>
+                            )}
+                          </>
+                        ) : (
+                          <>
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                              Best Top
+                            </p>
+                            <p className="mt-0.5 font-mono text-base font-bold text-emerald-300 tabular-nums">
+                              {bestTopWeight !== null
+                                ? `${formatWeight(bestTopWeight)} lb`
+                                : '—'}
+                            </p>
+                            {bestTopDuration !== null && (
+                              <p className="mt-0.5 font-mono text-[10px] text-slate-400 tabular-nums">
+                                {formatDuration(bestTopDuration)} best
+                              </p>
+                            )}
+                          </>
+                        )}
                       </div>
                       <div className="rounded-xl bg-slate-950/70 px-2 py-2">
                         <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
@@ -435,16 +486,24 @@ export function HistoryPage() {
 
                     <ul className="space-y-3">
                       {entriesNewestFirst.map((entry) => {
+                        const hasDuration = entry.topDurationSeconds !== null;
                         const isWeighted = entry.topWeightLbs !== null;
+                        const hasPositiveWeight =
+                          entry.topWeightLbs !== null && entry.topWeightLbs > 0;
+                        const hasVolume = entry.totalVolumeLbs > 0;
                         const weightDeltaText = formatWeightDelta(
                           entry.topWeightDeltaLbs,
                         );
                         const volumeDeltaText = formatVolumeDelta(
                           entry.volumeDeltaLbs,
                         );
+                        const durationDeltaText = formatDurationDelta(
+                          entry.topDurationDeltaSeconds,
+                        );
                         const isBaseline =
                           entry.topWeightDeltaLbs === null &&
-                          entry.volumeDeltaLbs === null;
+                          entry.volumeDeltaLbs === null &&
+                          entry.topDurationDeltaSeconds === null;
                         const isOffDayLog =
                           selectedCatalogItem !== null &&
                           entry.workoutDayName !==
@@ -483,7 +542,99 @@ export function HistoryPage() {
                               </div>
                             </div>
 
-                            {isWeighted ? (
+                            {hasDuration ? (
+                              <div className="mt-3 space-y-2.5 border-t border-slate-800/80 pt-3">
+                                <div className="grid grid-cols-3 gap-2">
+                                  <div>
+                                    <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                                      Sets
+                                    </p>
+                                    <p className="mt-0.5 font-mono text-sm font-bold text-white tabular-nums">
+                                      {entry.setCount}
+                                    </p>
+                                  </div>
+
+                                  <div>
+                                    <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                                      Best Time
+                                    </p>
+                                    <p className="mt-0.5 font-mono text-sm font-bold text-white tabular-nums">
+                                      {formatDuration(entry.topDurationSeconds)}
+                                    </p>
+                                    {durationDeltaText !== null &&
+                                      entry.topDurationDeltaSeconds !== null && (
+                                        <div className="mt-1">
+                                          <DeltaBadge
+                                            label={durationDeltaText}
+                                            rawDelta={
+                                              entry.topDurationDeltaSeconds
+                                            }
+                                          />
+                                        </div>
+                                      )}
+                                  </div>
+
+                                  <div>
+                                    <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                                      Total Time
+                                    </p>
+                                    <p className="mt-0.5 font-mono text-sm font-bold text-white tabular-nums">
+                                      {formatDuration(
+                                        entry.totalDurationSeconds,
+                                      )}
+                                    </p>
+                                  </div>
+                                </div>
+
+                                {(hasPositiveWeight || hasVolume) && (
+                                  <div className="flex flex-wrap gap-6 border-t border-slate-800/60 pt-2.5">
+                                    {hasPositiveWeight && (
+                                      <div>
+                                        <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                                          Top Weight
+                                        </p>
+                                        <div className="mt-0.5 flex items-center gap-1.5">
+                                          <span className="font-mono text-sm font-bold text-white tabular-nums">
+                                            {formatWeight(entry.topWeightLbs)}{' '}
+                                            lb
+                                          </span>
+                                          {weightDeltaText !== null &&
+                                            entry.topWeightDeltaLbs !== null && (
+                                              <DeltaBadge
+                                                label={weightDeltaText}
+                                                rawDelta={
+                                                  entry.topWeightDeltaLbs
+                                                }
+                                              />
+                                            )}
+                                        </div>
+                                      </div>
+                                    )}
+
+                                    {hasVolume && (
+                                      <div>
+                                        <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                                          Volume
+                                        </p>
+                                        <div className="mt-0.5 flex items-center gap-1.5">
+                                          <span className="font-mono text-sm font-bold text-white tabular-nums">
+                                            {formatVolume(entry.totalVolumeLbs)}{' '}
+                                            lb
+                                          </span>
+                                          {volumeDeltaText !== null &&
+                                            entry.volumeDeltaLbs !== null && (
+                                              <DeltaBadge
+                                                label={volumeDeltaText}
+                                                rawDelta={entry.volumeDeltaLbs}
+                                              />
+                                            )}
+                                        </div>
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            ) : isWeighted ? (
                               <div className="mt-3 grid grid-cols-3 gap-2 border-t border-slate-800/80 pt-3">
                                 <div>
                                   <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
@@ -538,9 +689,7 @@ export function HistoryPage() {
                                   logged
                                 </span>
                                 <span className="text-slate-400">
-                                  {history.equipmentType === 'CARDIO'
-                                    ? 'Timed cardio session'
-                                    : 'Unweighted / bodyweight'}
+                                  Unweighted / bodyweight
                                 </span>
                               </div>
                             )}

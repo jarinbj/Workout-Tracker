@@ -132,6 +132,9 @@ class ExerciseServiceTest {
                 new BigDecimal("150.00"),
                 new BigDecimal("4500.00"),
                 null,
+                null,
+                null,
+                null,
                 null
         );
         ExerciseHistoryEntry session2 = new ExerciseHistoryEntry(
@@ -142,7 +145,10 @@ class ExerciseServiceTest {
                 new BigDecimal("160.00"),
                 new BigDecimal("6000.00"),
                 new BigDecimal("10.00"),
-                new BigDecimal("1500.00")
+                new BigDecimal("1500.00"),
+                null,
+                null,
+                null
         );
 
         when(exerciseRepository.findActiveById(USER_ID, 1L)).thenReturn(Optional.of(exercise));
@@ -154,11 +160,92 @@ class ExerciseServiceTest {
         assertEquals(2, result.history().size());
         assertNull(result.history().get(0).topWeightDeltaLbs());
         assertNull(result.history().get(0).volumeDeltaLbs());
+        assertNull(result.history().get(0).topDurationSeconds());
+        assertNull(result.history().get(0).totalDurationSeconds());
+        assertNull(result.history().get(0).topDurationDeltaSeconds());
         assertEquals(new BigDecimal("10.00"), result.history().get(1).topWeightDeltaLbs());
         assertEquals(new BigDecimal("1500.00"), result.history().get(1).volumeDeltaLbs());
+        assertNull(result.history().get(1).topDurationSeconds());
+        assertNull(result.history().get(1).totalDurationSeconds());
+        assertNull(result.history().get(1).topDurationDeltaSeconds());
         assertEquals("Shoulders & Upper Body", result.history().get(1).workoutDayName());
         verify(exerciseRepository).findActiveById(USER_ID, 1L);
         verify(exerciseSetRepository).findExerciseHistory(USER_ID, 1L);
+    }
+
+    @Test
+    void getExerciseHistory_timedWeightedTimedAndMixedEntries_preservesDurationMetricsAndNullSafety() {
+        Exercise plank = new Exercise(30L, 5L, "Plank", "Core", EquipmentType.BODYWEIGHT, "Forearms on mat", true);
+        ExerciseHistoryEntry timedBaseline = new ExerciseHistoryEntry(
+                20L,
+                Instant.parse("2026-12-10T18:00:00Z"),
+                "Cardio & Core",
+                2,
+                null,
+                BigDecimal.ZERO,
+                null,
+                null,
+                60,
+                115L,
+                null
+        );
+        ExerciseHistoryEntry weightedTimed = new ExerciseHistoryEntry(
+                25L,
+                Instant.parse("2026-12-14T18:00:00Z"),
+                "Chest & Triceps",
+                2,
+                new BigDecimal("25.00"),
+                BigDecimal.ZERO,
+                null,
+                BigDecimal.ZERO,
+                75,
+                135L,
+                15
+        );
+        ExerciseHistoryEntry mixedRepOnly = new ExerciseHistoryEntry(
+                28L,
+                Instant.parse("2026-12-18T18:00:00Z"),
+                "Cardio & Core",
+                3,
+                null,
+                BigDecimal.ZERO,
+                null,
+                BigDecimal.ZERO,
+                null,
+                null,
+                null
+        );
+
+        when(exerciseRepository.findActiveById(USER_ID, 30L)).thenReturn(Optional.of(plank));
+        when(exerciseSetRepository.findExerciseHistory(USER_ID, 30L))
+                .thenReturn(List.of(timedBaseline, weightedTimed, mixedRepOnly));
+
+        ExerciseHistory result = exerciseService.getExerciseHistory(USER_ID, 30L);
+
+        assertEquals(plank, result.exercise());
+        assertEquals(3, result.history().size());
+
+        ExerciseHistoryEntry first = result.history().get(0);
+        assertNull(first.topWeightLbs());
+        assertEquals(60, first.topDurationSeconds());
+        assertEquals(115L, first.totalDurationSeconds());
+        assertNull(first.topDurationDeltaSeconds());
+
+        ExerciseHistoryEntry second = result.history().get(1);
+        assertEquals(new BigDecimal("25.00"), second.topWeightLbs());
+        assertEquals(BigDecimal.ZERO, second.totalVolumeLbs());
+        assertEquals(75, second.topDurationSeconds());
+        assertEquals(135L, second.totalDurationSeconds());
+        assertEquals(15, second.topDurationDeltaSeconds());
+        assertEquals("Chest & Triceps", second.workoutDayName());
+
+        ExerciseHistoryEntry third = result.history().get(2);
+        assertNull(third.topDurationSeconds());
+        assertNull(third.totalDurationSeconds());
+        assertNull(third.topDurationDeltaSeconds());
+
+        verify(exerciseRepository).findActiveById(USER_ID, 30L);
+        verify(exerciseSetRepository).findExerciseHistory(USER_ID, 30L);
     }
 
     @Test

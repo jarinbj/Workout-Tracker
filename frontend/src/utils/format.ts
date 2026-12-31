@@ -38,15 +38,17 @@ export function formatCompactSet(set: {
   reps: number | null;
   durationSeconds: number | null;
 }): string {
-  if (
-    set.durationSeconds !== null &&
-    set.weightLbs === null &&
-    set.reps === null
-  ) {
+  if (set.durationSeconds !== null && set.reps === null) {
+    if (set.weightLbs !== null && set.weightLbs > 0) {
+      return `${formatWeight(set.weightLbs)} lb · ${formatDuration(set.durationSeconds)}`;
+    }
     return formatDuration(set.durationSeconds);
   }
   if (set.weightLbs !== null && set.weightLbs > 0 && set.reps !== null) {
-    return `${formatWeight(set.weightLbs)}×${set.reps}`;
+    const base = `${formatWeight(set.weightLbs)}×${set.reps}`;
+    return set.durationSeconds !== null
+      ? `${base} · ${formatDuration(set.durationSeconds)}`
+      : base;
   }
   if (set.reps !== null && set.durationSeconds !== null) {
     return `${set.reps} reps · ${formatDuration(set.durationSeconds)}`;
@@ -57,8 +59,34 @@ export function formatCompactSet(set: {
   if (set.weightLbs !== null) {
     return `${formatWeight(set.weightLbs)} lb`;
   }
-  if (set.durationSeconds !== null) {
+  return '—';
+}
+
+export function formatLoggedSet(set: {
+  weightLbs: number | null;
+  reps: number | null;
+  durationSeconds: number | null;
+}): string {
+  if (set.durationSeconds !== null && set.reps === null) {
+    if (set.weightLbs !== null && set.weightLbs > 0) {
+      return `${formatWeight(set.weightLbs)} lb · ${formatDuration(set.durationSeconds)}`;
+    }
     return formatDuration(set.durationSeconds);
+  }
+  if (set.weightLbs !== null && set.weightLbs > 0 && set.reps !== null) {
+    const base = `${formatWeight(set.weightLbs)} lb × ${set.reps}`;
+    return set.durationSeconds !== null
+      ? `${base} · ${formatDuration(set.durationSeconds)}`
+      : base;
+  }
+  if (set.reps !== null) {
+    const base = `BW × ${set.reps}`;
+    return set.durationSeconds !== null
+      ? `${base} · ${formatDuration(set.durationSeconds)}`
+      : base;
+  }
+  if (set.weightLbs !== null) {
+    return `${formatWeight(set.weightLbs)} lb`;
   }
   return '—';
 }
@@ -167,6 +195,28 @@ export function formatVolumeDelta(deltaLbs: number | null | undefined): string |
   }
   const sign = deltaLbs > 0 ? '+' : '−';
   return `${sign}${formatVolume(Math.abs(deltaLbs))} lb`;
+}
+
+export function formatDurationDelta(
+  deltaSeconds: number | null | undefined,
+): string | null {
+  if (
+    deltaSeconds === null ||
+    deltaSeconds === undefined ||
+    !Number.isFinite(deltaSeconds)
+  ) {
+    return null;
+  }
+  const rounded = Math.trunc(deltaSeconds);
+  if (rounded === 0) {
+    return '0s';
+  }
+  const sign = rounded > 0 ? '+' : '−';
+  const abs = Math.abs(rounded);
+  if (abs < 60) {
+    return `${sign}${abs}s`;
+  }
+  return `${sign}${formatDuration(abs)}`;
 }
 
 export function parseIsoDateUtc(isoDate: string): Date | null {

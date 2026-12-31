@@ -11,5 +11,8 @@ public record ExerciseHistoryEntry(
         BigDecimal topWeightLbs,
         BigDecimal totalVolumeLbs,
         BigDecimal topWeightDeltaLbs,
-        BigDecimal volumeDeltaLbs
+        BigDecimal volumeDeltaLbs,
+        Integer topDurationSeconds,
+        Long totalDurationSeconds,
+        Integer topDurationDeltaSeconds
 ) {}

@@ -13,7 +13,10 @@ public record ExerciseHistoryEntryResponse(
         BigDecimal topWeightLbs,
         BigDecimal totalVolumeLbs,
         BigDecimal topWeightDeltaLbs,
-        BigDecimal volumeDeltaLbs
+        BigDecimal volumeDeltaLbs,
+        Integer topDurationSeconds,
+        Long totalDurationSeconds,
+        Integer topDurationDeltaSeconds
 ) {
     public static ExerciseHistoryEntryResponse from(ExerciseHistoryEntry entry) {
         return new ExerciseHistoryEntryResponse(
@@ -24,7 +27,10 @@ public record ExerciseHistoryEntryResponse(
                 entry.topWeightLbs(),
                 entry.totalVolumeLbs(),
                 entry.topWeightDeltaLbs(),
-                entry.volumeDeltaLbs()
+                entry.volumeDeltaLbs(),
+                entry.topDurationSeconds(),
+                entry.totalDurationSeconds(),
+                entry.topDurationDeltaSeconds()
         );
     }
 }

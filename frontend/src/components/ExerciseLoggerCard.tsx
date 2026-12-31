@@ -17,8 +17,8 @@ import type {
 } from '../api/types';
 import {
   formatCompactSet,
-  formatDuration,
   formatEquipmentLabel,
+  formatLoggedSet,
   formatRelativeDate,
   formatWeight,
 } from '../utils/format';
@@ -89,11 +89,34 @@ function parseWeightInput(
   return { value: parsed };
 }
 
+type LogMode = 'reps' | 'time';
+
+function inferLogMode(
+  equipmentType: EquipmentType,
+  loggedSets: SessionSetDetailResponse[],
+  lastSessionSets: LastSessionSetResponse[],
+): LogMode {
+  if (equipmentType === 'CARDIO') {
+    return 'time';
+  }
+  const source =
+    loggedSets.length > 0
+      ? loggedSets[loggedSets.length - 1]
+      : lastSessionSets.length > 0
+        ? lastSessionSets[0]
+        : null;
+  if (source && source.durationSeconds !== null && source.reps === null) {
+    return 'time';
+  }
+  return 'reps';
+}
+
 function getInitialValues(
   equipmentType: EquipmentType,
   loggedSets: SessionSetDetailResponse[],
   lastSessionSets: LastSessionSetResponse[],
 ) {
+  const mode = inferLogMode(equipmentType, loggedSets, lastSessionSets);
   const source =
     loggedSets.length > 0
       ? loggedSets[loggedSets.length - 1]
@@ -101,12 +124,21 @@ function getInitialValues(
         ? lastSessionSets[0]
         : null;
 
-  if (equipmentType === 'CARDIO') {
+  const weight =
+    equipmentType !== 'CARDIO' &&
+    source?.weightLbs !== null &&
+    source?.weightLbs !== undefined &&
+    (mode !== 'time' || source.weightLbs > 0)
+      ? formatWeight(source.weightLbs)
+      : '';
+
+  if (mode === 'time') {
     const totalSec = source?.durationSeconds ?? 0;
     const mins = totalSec > 0 ? Math.floor(totalSec / 60) : '';
     const secs = totalSec > 0 ? totalSec % 60 : '';
     return {
-      weight: '',
+      mode,
+      weight,
       reps: '',
       minutes: mins === '' ? '' : String(mins),
       seconds: secs === '' ? '' : String(secs),
@@ -114,10 +146,8 @@ function getInitialValues(
   }
 
   return {
-    weight:
-      source?.weightLbs !== null && source?.weightLbs !== undefined
-        ? formatWeight(source.weightLbs)
-        : '',
+    mode,
+    weight,
     reps:
       source?.reps !== null && source?.reps !== undefined
         ? String(source.reps)
@@ -144,6 +174,7 @@ export function ExerciseLoggerCard({
     exercise.lastSessionSets,
   );
 
+  const [logMode, setLogMode] = useState<LogMode>(initial.mode);
   const [weight, setWeight] = useState(initial.weight);
   const [reps, setReps] = useState(initial.reps);
   const [minutes, setMinutes] = useState(initial.minutes);
@@ -152,11 +183,15 @@ export function ExerciseLoggerCard({
   const [submitting, setSubmitting] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
 
-  // Sync pre-filled inputs from latest logged set or hydrated last-session benchmark
-  // as long as the user hasn't typed custom edits yet
+  // Sync pre-filled inputs and mode from latest logged set or hydrated last-session benchmark
+  // as long as the user hasn't typed custom edits or toggled mode manually yet
   const latestSetId =
     loggedSets.length > 0 ? loggedSets[loggedSets.length - 1].id : null;
   const benchmarkCount = exercise.lastSessionSets.length;
+
+  useEffect(() => {
+    setValidationError(null);
+  }, [exercise.equipmentType]);
 
   useEffect(() => {
     if (hasEdited) {
@@ -167,6 +202,11 @@ export function ExerciseLoggerCard({
       loggedSets,
       exercise.lastSessionSets,
     );
+    const hasSource =
+      loggedSets.length > 0 || exercise.lastSessionSets.length > 0;
+    if (exercise.equipmentType === 'CARDIO' || hasSource) {
+      setLogMode(next.mode);
+    }
     setWeight(next.weight);
     setReps(next.reps);
     setMinutes(next.minutes);
@@ -179,6 +219,18 @@ export function ExerciseLoggerCard({
     loggedSets,
     exercise.lastSessionSets,
   ]);
+
+  const activeMode: LogMode =
+    exercise.equipmentType === 'CARDIO' ? 'time' : logMode;
+
+  function handleModeChange(nextMode: LogMode) {
+    if (nextMode === activeMode) {
+      return;
+    }
+    setLogMode(nextMode);
+    setHasEdited(true);
+    setValidationError(null);
+  }
 
   function adjustWeight(delta: number) {
     setHasEdited(true);
@@ -210,7 +262,7 @@ export function ExerciseLoggerCard({
 
     let payload: LogSetRequest;
 
-    if (exercise.equipmentType === 'CARDIO') {
+    if (activeMode === 'time') {
       const m = minutes.trim() === '' ? 0 : parseWholeNumber(minutes);
       const s = seconds.trim() === '' ? 0 : parseWholeNumber(seconds);
       if (m === null || s === null || s > 59) {
@@ -226,9 +278,20 @@ export function ExerciseLoggerCard({
         setValidationError('Duration is too large.');
         return;
       }
+      let parsedWeight: number | null = null;
+      if (exercise.equipmentType !== 'CARDIO' && weight.trim() !== '') {
+        const weightLabel =
+          exercise.equipmentType === 'BODYWEIGHT' ? 'Added weight' : 'Weight';
+        const weightResult = parseWeightInput(weight, weightLabel);
+        if ('error' in weightResult) {
+          setValidationError(weightResult.error);
+          return;
+        }
+        parsedWeight = weightResult.value;
+      }
       payload = {
         exerciseId: exercise.id,
-        weightLbs: null,
+        weightLbs: parsedWeight,
         reps: null,
         durationSeconds: totalSeconds,
       };
@@ -426,14 +489,7 @@ export function ExerciseLoggerCard({
                     Set {set.setNumber}
                   </span>
                   <span className="font-mono text-sm font-bold text-white tabular-nums">
-                    {exercise.equipmentType === 'CARDIO' ||
-                    (set.durationSeconds !== null &&
-                      set.weightLbs === null &&
-                      set.reps === null)
-                      ? formatDuration(set.durationSeconds)
-                      : set.weightLbs !== null && set.weightLbs > 0
-                        ? `${formatWeight(set.weightLbs)} lb × ${set.reps ?? '—'}`
-                        : `BW × ${set.reps ?? '—'}`}
+                    {formatLoggedSet(set)}
                   </span>
 
                   {pr?.isPersonalRecord ? (
@@ -487,6 +543,44 @@ export function ExerciseLoggerCard({
           noValidate
           className="mt-3.5 space-y-2.5"
         >
+          {exercise.equipmentType !== 'CARDIO' && (
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                Log By
+              </span>
+              <div
+                role="group"
+                aria-label={`Set mode for ${exercise.name}`}
+                className="inline-flex rounded-lg border border-slate-700/80 bg-slate-950 p-0.5"
+              >
+                <button
+                  type="button"
+                  aria-pressed={activeMode === 'reps'}
+                  onClick={() => handleModeChange('reps')}
+                  className={`min-h-8 rounded-md px-3 text-xs font-semibold transition ${
+                    activeMode === 'reps'
+                      ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  Reps
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={activeMode === 'time'}
+                  onClick={() => handleModeChange('time')}
+                  className={`min-h-8 rounded-md px-3 text-xs font-semibold transition ${
+                    activeMode === 'time'
+                      ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  Time
+                </button>
+              </div>
+            </div>
+          )}
+
           {exercise.equipmentType === 'CARDIO' ? (
             <div className="grid grid-cols-2 gap-2.5">
               <div>
@@ -526,6 +620,79 @@ export function ExerciseLoggerCard({
                     setSeconds(e.target.value);
                   }}
                   className="min-h-12 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 text-center font-mono text-lg font-bold text-white placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none"
+                />
+              </div>
+            </div>
+          ) : activeMode === 'time' ? (
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  Min
+                </label>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  step={1}
+                  placeholder="1"
+                  aria-label="Minutes"
+                  value={minutes}
+                  onChange={(e) => {
+                    setHasEdited(true);
+                    setValidationError(null);
+                    setMinutes(e.target.value);
+                  }}
+                  className="min-h-12 w-full rounded-xl border border-slate-700 bg-slate-950 px-2 text-center font-mono text-lg font-bold text-white placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  Sec
+                </label>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  max={59}
+                  step={1}
+                  placeholder="00"
+                  aria-label="Seconds"
+                  value={seconds}
+                  onChange={(e) => {
+                    setHasEdited(true);
+                    setValidationError(null);
+                    setSeconds(e.target.value);
+                  }}
+                  className="min-h-12 w-full rounded-xl border border-slate-700 bg-slate-950 px-2 text-center font-mono text-lg font-bold text-white placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block truncate text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  {exercise.equipmentType === 'BODYWEIGHT'
+                    ? '+ Wt (opt)'
+                    : 'Wt (opt)'}
+                </label>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  min={0}
+                  max={MAX_WEIGHT_LBS}
+                  step="any"
+                  placeholder={
+                    exercise.equipmentType === 'BODYWEIGHT' ? 'BW' : 'Opt'
+                  }
+                  aria-label={
+                    exercise.equipmentType === 'BODYWEIGHT'
+                      ? 'Added weight in lbs (optional)'
+                      : 'Weight in lbs (optional)'
+                  }
+                  value={weight}
+                  onChange={(e) => {
+                    setHasEdited(true);
+                    setValidationError(null);
+                    setWeight(e.target.value);
+                  }}
+                  className="min-h-12 w-full rounded-xl border border-slate-700 bg-slate-950 px-2 text-center font-mono text-lg font-bold text-white placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none"
                 />
               </div>
             </div>

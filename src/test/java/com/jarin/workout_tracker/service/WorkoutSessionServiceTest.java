@@ -273,6 +273,27 @@ class WorkoutSessionServiceTest {
     }
 
     @Test
+    void logSet_weightedTimedSetWithNullReps_skipsPrQueryAndReturnsNullE1rm() {
+        WorkoutSession activeSession = activeSession(10L, 5L);
+        LogSetRequest request = new LogSetRequest(30L, null, new BigDecimal("25.00"), null, 60);
+        ExerciseSet savedSet = new ExerciseSet(
+                106L, 10L, 30L, 1, new BigDecimal("25.00"), null, 60, START_TIME
+        );
+
+        when(workoutSessionRepository.findByIdForUpdate(USER_ID, 10L)).thenReturn(Optional.of(activeSession));
+        when(exerciseRepository.existsActiveById(USER_ID, 30L)).thenReturn(true);
+        when(exerciseSetRepository.findNextSetNumber(10L, 30L)).thenReturn(1);
+        when(exerciseSetRepository.createSet(10L, 30L, 1, new BigDecimal("25.00"), null, 60)).thenReturn(savedSet);
+
+        LoggedSetResult result = workoutSessionService.logSet(USER_ID, 10L, request);
+
+        assertEquals(savedSet, result.set());
+        assertFalse(result.isPersonalRecord());
+        assertNull(result.calculated1RM());
+        verify(exerciseSetRepository, never()).findRunningPrE1rm(anyLong(), anyLong());
+    }
+
+    @Test
     void logSet_crossDayExercise_succeedsWithoutCheckingWorkoutDayMatch() {
         WorkoutSession activeSession = activeSession(10L, 1L);
         LogSetRequest request = new LogSetRequest(20L, null, new BigDecimal("80.00"), 12, null);
