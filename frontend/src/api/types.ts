@@ -212,6 +212,9 @@ export interface ExerciseHistoryEntryResponse {
   totalVolumeLbs: number;
   topWeightDeltaLbs: number | null;
   volumeDeltaLbs: number | null;
+  topDurationSeconds: number | null;
+  totalDurationSeconds: number | null;
+  topDurationDeltaSeconds: number | null;
 }
 
 export interface ExerciseHistoryResponse {

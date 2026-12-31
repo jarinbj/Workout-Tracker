@@ -43,6 +43,8 @@ import {
   type PrBadgeMeta,
 } from '../utils/prStorage';
 
+const EMPTY_LOGGED_SETS: SessionSetDetailResponse[] = [];
+
 export function ActiveSessionPage() {
   const { sessionId: sessionIdParam } = useParams<{ sessionId: string }>();
   const navigate = useNavigate();
@@ -862,7 +864,9 @@ export function ActiveSessionPage() {
                   <ExerciseLoggerCard
                     key={exercise.id}
                     exercise={exercise}
-                    loggedSets={setsByExercise.get(exercise.id) ?? []}
+                    loggedSets={
+                      setsByExercise.get(exercise.id) ?? EMPTY_LOGGED_SETS
+                    }
                     prMetadata={prMetadata}
                     readOnly={!isInProgress}
                     deletingSetId={deletingSetId}

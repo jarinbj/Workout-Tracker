@@ -149,6 +149,9 @@ class ExerciseControllerTest {
                                 new BigDecimal("150.00"),
                                 new BigDecimal("4500.00"),
                                 null,
+                                null,
+                                null,
+                                null,
                                 null
                         ),
                         new ExerciseHistoryEntry(
@@ -159,7 +162,10 @@ class ExerciseControllerTest {
                                 new BigDecimal("160.00"),
                                 new BigDecimal("6000.00"),
                                 new BigDecimal("10.00"),
-                                new BigDecimal("1500.00")
+                                new BigDecimal("1500.00"),
+                                null,
+                                null,
+                                null
                         )
                 )
         );
@@ -177,12 +183,76 @@ class ExerciseControllerTest {
                 .andExpect(jsonPath("$.history[0].sessionId").value(10))
                 .andExpect(jsonPath("$.history[0].topWeightDeltaLbs").isEmpty())
                 .andExpect(jsonPath("$.history[0].volumeDeltaLbs").isEmpty())
+                .andExpect(jsonPath("$.history[0].topDurationSeconds").isEmpty())
+                .andExpect(jsonPath("$.history[0].totalDurationSeconds").isEmpty())
+                .andExpect(jsonPath("$.history[0].topDurationDeltaSeconds").isEmpty())
                 .andExpect(jsonPath("$.history[1].sessionId").value(14))
                 .andExpect(jsonPath("$.history[1].workoutDayName").value("Shoulders & Upper Body"))
                 .andExpect(jsonPath("$.history[1].topWeightDeltaLbs").value(10.00))
-                .andExpect(jsonPath("$.history[1].volumeDeltaLbs").value(1500.00));
+                .andExpect(jsonPath("$.history[1].volumeDeltaLbs").value(1500.00))
+                .andExpect(jsonPath("$.history[1].topDurationSeconds").isEmpty())
+                .andExpect(jsonPath("$.history[1].totalDurationSeconds").isEmpty())
+                .andExpect(jsonPath("$.history[1].topDurationDeltaSeconds").isEmpty());
 
         verify(exerciseService).getExerciseHistory(USER_ID, 1L);
+    }
+
+    @Test
+    void getExerciseHistory_timedAndWeightedTimedEntries_serializesDurationFieldsAndDeltas() throws Exception {
+        Exercise plank = new Exercise(30L, 5L, "Plank", "Core", EquipmentType.BODYWEIGHT, null, true);
+        ExerciseHistory history = new ExerciseHistory(
+                plank,
+                List.of(
+                        new ExerciseHistoryEntry(
+                                20L,
+                                Instant.parse("2026-12-10T18:00:00Z"),
+                                "Cardio & Core",
+                                2,
+                                null,
+                                BigDecimal.ZERO,
+                                null,
+                                null,
+                                60,
+                                115L,
+                                null
+                        ),
+                        new ExerciseHistoryEntry(
+                                25L,
+                                Instant.parse("2026-12-14T18:00:00Z"),
+                                "Chest & Triceps",
+                                2,
+                                new BigDecimal("25.00"),
+                                BigDecimal.ZERO,
+                                null,
+                                BigDecimal.ZERO,
+                                75,
+                                135L,
+                                15
+                        )
+                )
+        );
+        when(exerciseService.getExerciseHistory(USER_ID, 30L)).thenReturn(history);
+
+        mockMvc.perform(get("/api/v1/exercises/30/history")
+                        .header(USER_HEADER, "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.exerciseId").value(30))
+                .andExpect(jsonPath("$.equipmentType").value("BODYWEIGHT"))
+                .andExpect(jsonPath("$.history.length()").value(2))
+                .andExpect(jsonPath("$.history[0].sessionId").value(20))
+                .andExpect(jsonPath("$.history[0].topWeightLbs").isEmpty())
+                .andExpect(jsonPath("$.history[0].topDurationSeconds").value(60))
+                .andExpect(jsonPath("$.history[0].totalDurationSeconds").value(115))
+                .andExpect(jsonPath("$.history[0].topDurationDeltaSeconds").isEmpty())
+                .andExpect(jsonPath("$.history[1].sessionId").value(25))
+                .andExpect(jsonPath("$.history[1].workoutDayName").value("Chest & Triceps"))
+                .andExpect(jsonPath("$.history[1].topWeightLbs").value(25.00))
+                .andExpect(jsonPath("$.history[1].totalVolumeLbs").value(0))
+                .andExpect(jsonPath("$.history[1].topDurationSeconds").value(75))
+                .andExpect(jsonPath("$.history[1].totalDurationSeconds").value(135))
+                .andExpect(jsonPath("$.history[1].topDurationDeltaSeconds").value(15));
+
+        verify(exerciseService).getExerciseHistory(USER_ID, 30L);
     }
 
     @Test

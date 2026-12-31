@@ -134,7 +134,9 @@ public class ExerciseSetRepository {
                         wd.name AS workout_day_name,
                         COUNT(es.id) AS set_count,
                         MAX(es.weight_lbs) AS top_weight_lbs,
-                        COALESCE(SUM(es.weight_lbs * es.reps), 0) AS total_volume_lbs
+                        COALESCE(SUM(es.weight_lbs * es.reps), 0) AS total_volume_lbs,
+                        MAX(es.duration_seconds) AS top_duration_seconds,
+                        SUM(es.duration_seconds) AS total_duration_seconds
                     FROM exercise_sets es
                     JOIN workout_sessions ws ON ws.id = es.session_id
                     JOIN workout_days wd ON wd.id = ws.workout_day_id
@@ -156,7 +158,12 @@ public class ExerciseSetRepository {
                     ) AS top_weight_delta_lbs,
                     total_volume_lbs - LAG(total_volume_lbs) OVER (
                         ORDER BY completed_at ASC, session_id ASC
-                    ) AS volume_delta_lbs
+                    ) AS volume_delta_lbs,
+                    top_duration_seconds,
+                    total_duration_seconds,
+                    top_duration_seconds - LAG(top_duration_seconds) OVER (
+                        ORDER BY completed_at ASC, session_id ASC
+                    ) AS top_duration_delta_seconds
                 FROM session_aggregates
                 ORDER BY completed_at ASC, session_id ASC
                 """;

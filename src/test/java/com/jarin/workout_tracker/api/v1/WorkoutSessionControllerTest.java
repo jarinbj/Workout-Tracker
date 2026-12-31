@@ -431,6 +431,55 @@ class WorkoutSessionControllerTest {
     }
 
     @Test
+    void logSet_weightedTimedSet_returnsCreatedWithNullE1rmAndFalsePr() throws Exception {
+        LogSetRequest request = new LogSetRequest(30L, null, new BigDecimal("25.00"), null, 60);
+        ExerciseSet saved = new ExerciseSet(
+                106L, 10L, 30L, 1, new BigDecimal("25.00"), null, 60, STARTED_AT
+        );
+        when(workoutSessionService.logSet(USER_ID, 10L, request))
+                .thenReturn(new LoggedSetResult(saved, false, null));
+
+        mockMvc.perform(post("/api/v1/sessions/10/sets")
+                        .header(USER_HEADER, "1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "exerciseId": 30,
+                                  "weightLbs": 25.00,
+                                  "durationSeconds": 60
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Location", containsString("/api/v1/sessions/10/sets/106")))
+                .andExpect(jsonPath("$.id").value(106))
+                .andExpect(jsonPath("$.weightLbs").value(25.00))
+                .andExpect(jsonPath("$.reps").isEmpty())
+                .andExpect(jsonPath("$.durationSeconds").value(60))
+                .andExpect(jsonPath("$.isPersonalRecord").value(false))
+                .andExpect(jsonPath("$.estimated1Rm").isEmpty());
+
+        verify(workoutSessionService).logSet(USER_ID, 10L, request);
+    }
+
+    @Test
+    void logSet_zeroDurationSeconds_returnsBadRequestProblemDetail() throws Exception {
+        mockMvc.perform(post("/api/v1/sessions/10/sets")
+                        .header(USER_HEADER, "1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "exerciseId": 30,
+                                  "durationSeconds": 0
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Validation Failed"))
+                .andExpect(jsonPath("$.errors.durationSeconds").exists());
+
+        verifyNoInteractions(workoutSessionService);
+    }
+
+    @Test
     void wrongMethodOnCompleteEndpoint_returnsMethodNotAllowedProblemDetail() throws Exception {
         mockMvc.perform(post("/api/v1/sessions/10/complete"))
                 .andExpect(status().isMethodNotAllowed())
