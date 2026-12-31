@@ -29,29 +29,37 @@ The schema separates the **reusable catalog** (workout rotation templates and ma
 
 ## **Tables**
 
-1. **`workout_days`** — Defines the ordered rotation (e.g., 1: Chest & Triceps, 2: Back & Biceps, 3: Legs & Lower Body, 4: Shoulders & Upper Body, 5: Cardio & Core) so the API tracks sequential rotation regardless of which calendar days you visit the gym.  
+1. **`users`** — Household profiles isolating catalogs, rotations, live sessions, PRs, history, and weekly volume (`V2__add_users.sql`; clean production DBs start completely empty `[]`).  
    * `id` (`BIGSERIAL PRIMARY KEY`)  
-   * `name` (`VARCHAR(100) NOT NULL UNIQUE`)  
-   * `rotation_order` (`INT NOT NULL UNIQUE`)  
+   * `name` (`VARCHAR(80) NOT NULL UNIQUE`)  
+   * `created_at` (`TIMESTAMPTZ NOT NULL DEFAULT NOW()`)  
+2. **`workout_days`** — Defines each user's ordered rotation (e.g., 1: Chest & Triceps, 2: Back & Biceps, 3: Legs & Lower Body, 4: Shoulders & Upper Body, 5: Cardio & Core) so the API tracks sequential rotation regardless of which calendar days you visit the gym.  
+   * `id` (`BIGSERIAL PRIMARY KEY`)  
+   * `user_id` (`BIGINT NOT NULL REFERENCES users(id)`)  
+   * `name` (`VARCHAR(100) NOT NULL`)  
+   * `rotation_order` (`INT NOT NULL CHECK (rotation_order > 0)`)  
    * `is_active` (`BOOLEAN NOT NULL DEFAULT TRUE`)  
-2. **`exercises`** — Catalog of machines and exercises (fixed pin-selected machines, bodyweight/power tower, cardio).  
+   * Constraints: `UNIQUE (user_id, name)`, `UNIQUE (user_id, rotation_order)`, `UNIQUE (id, user_id)`  
+3. **`exercises`** — Per-user catalog of machines and exercises (fixed pin-selected machines, bodyweight/power tower, cardio).  
    * `id` (`BIGSERIAL PRIMARY KEY`)  
-   * `workout_day_id` (`BIGINT NOT NULL REFERENCES workout_days(id)`)  
+   * `user_id` (`BIGINT NOT NULL REFERENCES users(id)`)  
+   * `workout_day_id` (`BIGINT NOT NULL`)  
    * `name` (`VARCHAR(120) NOT NULL`)  
    * `muscle_group` (`VARCHAR(60) NOT NULL`)  
    * `equipment_type` (`VARCHAR(30) NOT NULL` — e.g., `MACHINE`, `DUMBBELL`, `BODYWEIGHT`, `CARDIO`)  
    * `default_notes` (`TEXT` — e.g., seat pin position, pad setting)  
    * `is_active` (`BOOLEAN NOT NULL DEFAULT TRUE`)  
-   * Constraint: `UNIQUE (workout_day_id, name)`  
-3. **`workout_sessions`** — Live session lifecycle tracking.  
+   * Constraints: `UNIQUE (workout_day_id, name)`, composite `FOREIGN KEY (workout_day_id, user_id) REFERENCES workout_days (id, user_id)`  
+4. **`workout_sessions`** — Per-user live session lifecycle tracking.  
    * `id` (`BIGSERIAL PRIMARY KEY`)  
-   * `workout_day_id` (`BIGINT NOT NULL REFERENCES workout_days(id)`)  
+   * `user_id` (`BIGINT NOT NULL REFERENCES users(id)`)  
+   * `workout_day_id` (`BIGINT NOT NULL`)  
    * `status` (`VARCHAR(20) NOT NULL DEFAULT 'IN_PROGRESS' CHECK (status IN ('IN_PROGRESS', 'COMPLETED', 'ABANDONED'))`)  
    * `started_at` (`TIMESTAMPTZ NOT NULL DEFAULT NOW()`)  
    * `completed_at` (`TIMESTAMPTZ NULL`)  
    * `notes` (`TEXT NULL`)  
-   * Constraint: `CHECK (completed_at IS NULL OR completed_at >= started_at)`  
-4. **`exercise_sets`** — Append-only record of every set performed during a session.  
+   * Constraints: `CHECK (completed_at IS NULL OR completed_at >= started_at)`, `CHECK (status <> 'COMPLETED' OR completed_at IS NOT NULL)`, composite `FOREIGN KEY (workout_day_id, user_id) REFERENCES workout_days (id, user_id)`  
+5. **`exercise_sets`** — Append-only record of every set performed during a session.  
    * `id` (`BIGSERIAL PRIMARY KEY`)  
    * `session_id` (`BIGINT NOT NULL REFERENCES workout_sessions(id) ON DELETE CASCADE`)  
    * `exercise_id` (`BIGINT NOT NULL REFERENCES exercises(id)`)  
@@ -62,19 +70,24 @@ The schema separates the **reusable catalog** (workout rotation templates and ma
    * `logged_at` (`TIMESTAMPTZ NOT NULL DEFAULT NOW()`)  
    * Constraint: `UNIQUE (session_id, exercise_id, set_number)`
 
-## **Planned Indexes**
+## **Indexes**
 
-* `idx_sessions_completed_at` on `workout_sessions (completed_at DESC)` — fast lookup of the most recent completed session for rotation calculation.  
-* `idx_one_active_session` (`CREATE UNIQUE INDEX idx_one_active_session ON workout_sessions (status) WHERE status = 'IN_PROGRESS'`) — PostgreSQL partial unique index guaranteeing at most one active in-progress session at a time at the database level.  
+* `idx_sessions_completed_at` on `workout_sessions (user_id, completed_at DESC NULLS LAST) WHERE status = 'COMPLETED'` — fast per-user lookup of the most recent completed session and weekly volume windows.  
+* `idx_one_active_session` (`CREATE UNIQUE INDEX idx_one_active_session ON workout_sessions (user_id, status) WHERE status = 'IN_PROGRESS'`) — PostgreSQL partial unique index guaranteeing at most one active in-progress session per user while allowing concurrent sessions across users.  
+* `idx_workout_days_user_active_order` on `workout_days (user_id, rotation_order) WHERE is_active = TRUE` — fast per-user active rotation lookup.  
+* `idx_exercises_user_day` on `exercises (user_id, workout_day_id)` — fast per-user exercise catalog and day-scoped queries.  
 * `idx_sets_exercise_session` on `exercise_sets (exercise_id, session_id)` — fast lookup of all sets from the previous session per machine, progression history, and PR detection.
 
 # **3\. MVP API Contract**
 
-All endpoints live under `/api/v1`, validate payloads with Bean Validation (`@Valid`), return clean DTOs (never raw database entities), and use a centralized @RestControllerAdvice error format (RFC 7807 ProblemDetail or consistent JSON error envelope).
+All endpoints live under `/api/v1`, validate payloads with Bean Validation (`@Valid`), return clean DTOs (never raw database entities), and use a centralized `@RestControllerAdvice` RFC 7807 `ProblemDetail` error format. All domain endpoints under `/api/v1/**` (excluding `/api/v1/health` and `/api/v1/users/**`) require a digits-only positive integer `X-User-Id` header enforced by `UserContextInterceptor` (`400` if missing/blank/malformed/`<= 0`, `404` if unknown user) and strictly isolate all reads, mutations, PRs, history, and stats per user (cross-user resource access returns `404 Not Found`).
 
 | Method & Path | Purpose | Notable Backend / SQL Behavior |
 | :---- | :---- | :---- |
-| `GET /api/v1/health` | Liveness check | Custom HealthController running SELECT 1 via JdbcClient; returns 200 OK (UP) or 503 Service Unavailable (DOWN) on DataAccessException. |
+| `GET /api/v1/health` | Liveness check | Custom HealthController running SELECT 1 via JdbcClient; exempt from `X-User-Id`; returns 200 OK (UP) or 503 Service Unavailable (DOWN) on DataAccessException. |
+| `GET /api/v1/users` | List household user profiles | Exempt from `X-User-Id`; `@Transactional(readOnly = true)` lookup ordered by `id ASC`, returning `[]` on a clean database. |
+| `POST /api/v1/users` | Create a new user profile | Exempt from `X-User-Id`; validates `@NotBlank @Size(max = 80)`, trims `name`, inserts via `JdbcClient RETURNING`, returns `201 Created` + `Location` header, and maps duplicate `name` to `409 Conflict` `ProblemDetail`. |
+| `PATCH /api/v1/users/{id}` | Rename an existing user profile | Exempt from `X-User-Id`; `@Transactional` update guarded by `SELECT ... FOR UPDATE`, trims `name`, returns `200 OK` `UserResponse`, or `400`/`404`/`409` `ProblemDetail`. |
 | `GET /api/v1/workout-days` | List active workout days in rotation order | Returns active workout\_days ordered by rotation\_order ASC as clean response DTOs (Java records) via Controller \-\> Service \-\> Repository. |
 | `POST /api/v1/workout-days` | Add a new workout day to the rotation | Validates payload with `@Valid` (`@NotBlank @Size(max = 100)`, `@NotNull @Positive`), trims `name`, inserts via `JdbcClient RETURNING` (`is_active = TRUE` default), returns `201 Created` \+ `Location` header, and maps duplicate `name` or `rotation_order` (`DuplicateKeyException`) to `409 Conflict` RFC 7807 `ProblemDetail`. |
 | `PATCH /api/v1/workout-days/{id}` | Edit or soft-archive/reactivate a workout day | `@Transactional` partial update (`UpdateWorkoutDayRequest`) guarded by `SELECT ... FOR UPDATE`; rejects empty payloads (`400`), trims `name`, blocks archiving while an `IN_PROGRESS` session exists for that day (`409` `InvalidSessionStateException`), maps duplicate `name` or `rotation_order` to `409 Conflict`, and returns `200 OK` `WorkoutDayResponse` (including `isActive`). |
@@ -179,13 +192,13 @@ All endpoints live under `/api/v1`, validate payloads with Bean Validation (`@Va
 
 ## **Current Snapshot**
 
-* **Active Milestone:** Household Multi-User & Catalog/Timed-Set Sprint Planned (Milestones 1, 2, 3, 4, 4+ Catalog Edit/Archive & Pre-Field-Test Hardening Complete; 4 tickets queued in Ready Queue; Milestone 5: AWS S3 Offsite Backups parked in Long-Term Deferred / Parking Lot)  
-* **Last Completed Issue:** Issue \#35 (Support optional IANA `timeZone` on weekly volume stats for local-week alignment — `StatsController` optional `timeZone` query param; `StatsService` defaulting omitted `timeZone` to `ZoneId.of("UTC")`, trimming explicit values, rejecting blank/invalid/ambiguous zones via `InvalidRequestException` -> `400` RFC 7807 `ProblemDetail`, and computing DST-safe half-open `[windowStart, windowEnd)` bounds via `atStartOfDay(zoneId)` with zero SQL changes; additive `timeZone` echoed in `WeeklyVolume`, `WeeklyVolumeResponse`, and frontend `api/types.ts`; `api/client.ts` & `WeeklyVolumePage` sending browser IANA zone via `Intl.DateTimeFormat().resolvedOptions().timeZone` with `'UTC'` fallback, renaming `snapToMonday`, and displaying local `Mon–Sun` labels; +7 `StatsServiceTest`/`StatsControllerTest` tests covering Sunday-evening MST rollover, 167h spring-forward & 169h fall-back DST weeks, and invalid/blank `timeZone`; `148/148` backend tests passing, `npm.cmd run build` clean, `27/27` live PostgreSQL 19 & OpenAPI smoke assertions verified) — merged December 30, 2026 (PR \#38)  
-* **Next Active Issue:** Issue \#39 — Multi-user backend: `V2` migration, `/api/v1/users`, and strict `X-User-Id` scoping  
-* **Live Endpoints:** `GET /api/v1/health`, `GET /api/v1/workout-days`, `POST /api/v1/workout-days`, `PATCH /api/v1/workout-days/{id}`, `GET /api/v1/workout-days/{id}/last-session`, `GET /api/v1/rotation/next`, `GET /api/v1/exercises`, `POST /api/v1/exercises`, `PATCH /api/v1/exercises/{id}`, `GET /api/v1/exercises/{id}/history`, `POST /api/v1/sessions`, `GET /api/v1/sessions/{sessionId}`, `POST /api/v1/sessions/{sessionId}/sets`, `DELETE /api/v1/sessions/{sessionId}/sets/{setId}`, `PATCH /api/v1/sessions/{sessionId}/complete`, `PATCH /api/v1/sessions/{sessionId}/abandon`, `GET /api/v1/stats/weekly-volume`  
-* **Current Flyway State:** `src/main/resources/db/migration/V1__init.sql` (schema \+ indexes) and `src/main/resources/db/local/R__seed_rotation.sql` (local-only repeatable seed with 5 workout days and 24 exercises)  
+* **Active Milestone:** Household Multi-User & Catalog/Timed-Set Sprint In Progress (Issue \#39 complete; 3 tickets remaining in Ready Queue: \#40, \#41, \#42 — **hold Proxmox deploy until Issue \#40 frontend `X-User-Id` wiring merges**; Milestone 5: AWS S3 Offsite Backups parked in Long-Term Deferred / Parking Lot)  
+* **Last Completed Issue:** Issue \#39 (Multi-user backend: `V2__add_users.sql` creating `users`, adding `user_id` to `workout_days`/`exercises`/`workout_sessions` with conditional V1 backfill + `users_id_seq` sync while leaving clean DBs empty `[]`, per-user `workout_days` uniqueness, DB-level composite FKs `(workout_day_id, user_id)` on `exercises` and `workout_sessions`, rebuilt per-user `idx_one_active_session` & `idx_sessions_completed_at`, and idempotent local-only `R__seed_rotation.sql`; `GET/POST/PATCH /api/v1/users` via `UserController`/`UserService`/`UserRepository`; centralized `UserContextInterceptor` + `UserContextWebMvcConfig` enforcing digits-only positive `X-User-Id` on all 16 domain endpoints while exempting `/health` & `/users/**` and preserving `404`/`405` on unknown routes/methods; `OpenApiConfig` exposing required `X-User-Id` header in Swagger UI without leaking `@RequestAttribute`; strict `user_id` scoping across all 5 domain controllers, services, and repositories preserving ADR-07 cross-day history and returning `404` on cross-user access; `175/175` DB-free tests passing, `76/76` live PostgreSQL 19 & `/v3/api-docs` assertions verified) — merged December 30, 2026 (PR \#43)  
+* **Next Active Issue:** Issue \#40 — Multi-user frontend: profile switcher dropdown, `localStorage` cache & `X-User-Id` wiring  
+* **Live Endpoints:** `GET /api/v1/health`, `GET /api/v1/users`, `POST /api/v1/users`, `PATCH /api/v1/users/{id}`, `GET /api/v1/workout-days`, `POST /api/v1/workout-days`, `PATCH /api/v1/workout-days/{id}`, `GET /api/v1/workout-days/{id}/last-session`, `GET /api/v1/rotation/next`, `GET /api/v1/exercises`, `POST /api/v1/exercises`, `PATCH /api/v1/exercises/{id}`, `GET /api/v1/exercises/{id}/history`, `POST /api/v1/sessions`, `GET /api/v1/sessions/{sessionId}`, `POST /api/v1/sessions/{sessionId}/sets`, `DELETE /api/v1/sessions/{sessionId}/sets/{setId}`, `PATCH /api/v1/sessions/{sessionId}/complete`, `PATCH /api/v1/sessions/{sessionId}/abandon`, `GET /api/v1/stats/weekly-volume`  
+* **Current Flyway State:** `src/main/resources/db/migration/V1__init.sql` (initial schema), `src/main/resources/db/migration/V2__add_users.sql` (multi-user schema, composite FKs, per-user indexes; unseeded on clean DBs), and `src/main/resources/db/local/R__seed_rotation.sql` (local-only repeatable seed attaching `'Default User'`, 5 workout days, and 24 exercises idempotently)  
 * **Architecture:** Strict one-way package-by-layer (`api/v1`, `api/v1/dto`, `service`, `repository`, `domain`, `exception`, `config`)  
-* **Local Test Command (PowerShell):** `.\mvnw.cmd test` (DB-free, no `-Dspring.profiles.active=local` needed, zero Mockito dynamic self-attach warnings via ByteBuddy `-javaagent`; 148 tests passing).  
+* **Local Test Command (PowerShell):** `.\mvnw.cmd test` (DB-free, no `-Dspring.profiles.active=local` needed, zero Mockito dynamic self-attach warnings via ByteBuddy `-javaagent`; 175 tests passing).  
 * **Development Style:** Professional AI-assisted workflow using Google Antigravity with Git-native context (updated Dec 27, 2026: user owns architecture, design decisions, edge cases, understanding of every line merged, and PR review; `docs/DESIGN.md` is the live Shared Brain, `AGENTS.md` holds standing rules, and `.agents/skills/` drives recurring issue/PR/sprint workflows).
 
 ## **Issue Log**
@@ -210,33 +223,9 @@ All endpoints live under `/api/v1`, validate payloads with Bean Validation (`@Va
 | \#33 | Pre-field-test backend hardening: set validation, row locking, e1RM precision & error cleanup | Completed (2026-12-29) | `LogSetRequest` (`@Positive exerciseId`, `@DecimalMax("9999.99")`/`@Digits(integer = 4, fraction = 2)` on `weightLbs`, `hasRequiredMetric()` requiring `reps` or `durationSeconds`); `StartSessionRequest` (`@Positive workoutDayId`); `WorkoutSessionService` (`@Transactional startSession` with `workoutDayRepository.findByIdForUpdate` active-day lock, `logSet` fail-fast metric validation + `workoutSessionRepository.findByIdForUpdate` session lock, single-division Epley e1RM `weight * (30 + reps) / 30`); `ExerciseRepository.existsActiveById` (`JOIN workout_days` requiring `e.is_active AND wd.is_active`); `ExerciseSetRepository.findRunningPrE1rm` (single-division `es.weight_lbs * (30 + es.reps) / 30.0`); `WorkoutSessionRepository` (shared `transitionActiveSessionStatus`); `GlobalExceptionHandler` (`415 Unsupported Media Type`, `400 Missing Parameter`, global `ObjectError` mapping); defensive creation checks & standardized `"Workout day not found for id: "` messages in `ExerciseService`/`WorkoutDayService`; `README.md` (`PATCH` rows) & `pom.xml` cleanup; `HealthControllerTest`, `GlobalExceptionHandlerTest`, and expanded session/exercise/day tests (`141/141` passing DB-free; `24/24` live PostgreSQL 19 smoke assertions verified) (PR \#36) |
 | \#34 | Pre-field-test frontend fixes: rest timer trigger, day-switch race, date picker max & input validation | Completed (2026-12-30) | `RestTimerBar` (`lastHandledTriggerRef` gating auto-start strictly to new set logs); `RotationHomePage` (`daySwitchReqSeqRef` & `homeReqSeqRef` guards + cache-hit `switchingDay` reset); `WeeklyVolumePage` (date picker `max` set to Sunday via `shiftIsoDate(currentWeekStart, 6)`); `ExerciseLoggerCard` (`noValidate` + `max={9999.99}`, `parseWeightInput` matching `NUMERIC(6,2)` + plain-decimal validation, `parseWholeNumber` `/^\d+$/` + `INT` bounds, `adjustWeight` cap, `Math.max` `nextSetDisplayNumber`); `ActiveSessionPage` (`loadReqSeqRef` & `loadedSessionIdRef` clearing `extraExercises` & transient state on `sessionId` change while preserving same-session resyncs); `format.ts` (DST-safe local calendar-day `formatRelativeDate` via `Date.UTC`); `useEscapeKey` hook wired across all 6 modals (`onDoneSummary()` for summary mode) + `formRef` error scroll-to-top in `AddWorkoutDayModal`/`AddExerciseModal`; `npm.cmd run build` clean, `141/141` backend tests passing, `46/46` live `390×844` mobile browser E2E assertions verified (PR \#37) |
 | \#35 | Support optional IANA `timeZone` on weekly volume stats for local-week alignment | Completed (2026-12-30) | `StatsController` (optional `timeZone` query param); `StatsService` (`DEFAULT_TIME_ZONE = ZoneId.of("UTC")`, `resolveTimeZone` trimming & rejecting blank/invalid/ambiguous zones via `InvalidRequestException` -> `400` RFC 7807 `ProblemDetail`, DST-safe `atStartOfDay(zoneId)` half-open `[windowStart, windowEnd)` bounds, zero `StatsRepository` SQL changes); `WeeklyVolume`, `WeeklyVolumeResponse`, & `frontend/src/api/types.ts` (additive `timeZone` echoed); `frontend/src/api/client.ts` & `WeeklyVolumePage` (`getBrowserTimeZone()` via `Intl.DateTimeFormat().resolvedOptions().timeZone` with `'UTC'` fallback, `snapToMonday`, local `Mon–Sun` labels); `StatsServiceTest` & `StatsControllerTest` (+7 tests covering Sunday-evening MST rollover, 167h spring-forward & 169h fall-back DST weeks, whitespace trimming, and invalid/blank zones); `docs/DESIGN.md` Section 3 updated; `148/148` backend tests passing, `npm.cmd run build` clean, `27/27` live PostgreSQL 19 & OpenAPI smoke assertions verified (PR \#38) |
+| \#39 | Multi-user backend: `V2` migration, `/api/v1/users`, and strict `X-User-Id` scoping | Completed (2026-12-30) | `V2__add_users.sql` (`users` table unseeded on clean DBs `[]`, conditional V1 backfill + `users_id_seq` sync, per-user `workout_days` uniqueness, DB-level composite FKs `(workout_day_id, user_id)` on `exercises` & `workout_sessions`, rebuilt per-user `idx_one_active_session` & `idx_sessions_completed_at`, user-scoped supporting indexes); local-only `R__seed_rotation.sql` (ADR-03 idempotent `'Default User'` seed); `User`, `UserResponse`, `CreateUserRequest`, `UpdateUserRequest`, `UserRepository`, `UserService` (`FOR UPDATE` rename), `UserController` (`GET/POST/PATCH /api/v1/users`, exempt from `X-User-Id`); `UserContextInterceptor` + `UserContextWebMvcConfig` (digits-only positive `X-User-Id` `400`/`404`, non-`HandlerMethod` pass-through preserving `404`/`405`); `OpenApiConfig` (required `X-User-Id` header in Swagger UI); `userId` threaded through all 5 domain controllers (`@RequestAttribute`), services, and repositories (`DELETE ... USING`, guarded `OR` parens in `StatsRepository`, ADR-07 preserved); `UserServiceTest`, `UserControllerTest`, `RotationControllerTest`, `OpenApiConfigTest`, and updated service/controller/`SpaRoutingTest`/`HealthControllerTest` suites (`175/175` passing DB-free; `76/76` live PostgreSQL 19 & OpenAPI assertions verified including composite FK enforcement) (PR \#43) |
 
 ## **Up Next (Ready Queue)**
-
-### **Issue \#39 — Multi-user backend: `V2` migration, `/api/v1/users`, and strict `X-User-Id` scoping**
-* **Goal:** Support independent multi-user household tracking (isolated workout days, exercises, pin notes, rotations, live sessions, PRs, history, and weekly volume per person) while keeping all 16 existing domain endpoint URLs unchanged via a required `X-User-Id` header—and keeping production clean with **no seeded users** (ADR-03 compliant).
-* **Scope:**
-  * Add Flyway migration `src/main/resources/db/migration/V2__add_users.sql`: create `users (id BIGSERIAL PRIMARY KEY, name VARCHAR(80) NOT NULL UNIQUE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())` with **no default seeded user on a clean database**; add `user_id BIGINT REFERENCES users(id)` to `workout_days`, `exercises`, and `workout_sessions` (if pre-existing V1 rows exist during an in-place upgrade, conditionally backfill them to a single migration owner row and sync `users_id_seq`; on a clean DB, `users` stays empty `[]`); enforce `NOT NULL` on `user_id`; replace global `workout_days` uniqueness with `UNIQUE (user_id, name)` and `UNIQUE (user_id, rotation_order)`; rebuild `idx_one_active_session` on `(user_id, status) WHERE status = 'IN_PROGRESS'`; add user-scoped supporting indexes. Update local-only `src/main/resources/db/local/R__seed_rotation.sql` (ADR-03) to seed a local dev user and attach the 5 local rotation days/24 exercises to it idempotently.
-  * Add user endpoints (`UserController`, `UserService`, `UserRepository`, `User` domain record, DTOs) exempt from `X-User-Id`: `GET /api/v1/users` (ordered by `id ASC`, returns `[]` on a fresh DB), `POST /api/v1/users` (`@NotBlank @Size(max = 80)`, trimmed, `201` + `Location`, duplicate -> `409`), and `PATCH /api/v1/users/{id}` (rename, trimmed, `404`/`409`).
-  * Add centralized `X-User-Id` header validation & resolution (e.g., Spring `HandlerInterceptor` + request attribute / argument resolver) across all `/api/v1/**` routes except `/api/v1/health` and `/api/v1/users/**`: missing/blank/non-numeric/`<= 0` -> `400` RFC 7807 `ProblemDetail`; unknown user ID -> `404` RFC 7807 `ProblemDetail`. Add springdoc `OpenApiCustomizer` so Swagger UI exposes the `X-User-Id` header parameter on user-scoped endpoints.
-  * Thread `userId` through all domain Controllers -> Services -> Repositories (`WorkoutDayRepository`, `ExerciseRepository`, `WorkoutSessionRepository`, `ExerciseSetRepository`, `StatsRepository`), enforcing `user_id = :userId` on every query and mutation (including ADR-07 cross-day history/PR/last-session/weekly-volume SQL).
-* **Edge Cases:**
-  * Clean/empty database migrates via `V2__add_users.sql` with **zero rows in `users`** (`GET /api/v1/users` returns `[]`), and first manual `POST /api/v1/users` receives `id = 1`.
-  * Populated V1 database (if upgrading with existing data) migrates with zero data loss and `users_id_seq` synced so the next `POST /api/v1/users` has no PK collision.
-  * Two users run simultaneous `IN_PROGRESS` sessions (both succeed; each user still gets `409 Conflict` if attempting a second concurrent active session of their own).
-  * Two users can share identical `workout_days.name` and `rotation_order` values; duplicates within the same user still return `409 Conflict`.
-  * Cross-user access or mutation (`GET/PATCH` another user's day/exercise/session, `DELETE` another user's set, or logging another user's `exerciseId` into one's own session) returns `404 Not Found`.
-  * Missing, blank, malformed, zero, or negative `X-User-Id` returns `400 ProblemDetail`; nonexistent user ID returns `404 ProblemDetail`; `/api/v1/health` and `/api/v1/users/**` succeed without `X-User-Id`.
-* **Acceptance Criteria:**
-  * `V2__add_users.sql` runs cleanly on an empty DB (leaving `users` empty `[]`) and safely handles an existing populated V1 DB.
-  * `GET /api/v1/users`, `POST /api/v1/users`, and `PATCH /api/v1/users/{id}` meet validation and RFC 7807 contracts.
-  * All 16 domain endpoints require a valid `X-User-Id` and completely isolate catalog, rotation, live sessions, PRs, history, and weekly volume per user.
-  * `.\mvnw.cmd test` passes 100% DB-free with updated and new unit/`@WebMvcTest` suites.
-* **Unit Test / Verification Checklist:**
-  * `UserServiceTest` & `UserControllerTest` covering empty list `[]`, create, trim, duplicate `409`, rename, and `404`.
-  * Interceptor & controller `@WebMvcTest` cases for missing/malformed `X-User-Id` (`400`), unknown user (`404`), and exempt `/health` & `/users` routes.
-  * Updated service/controller tests verifying `userId` scoping and cross-user `404` isolation across all 5 domain services.
-  * Live PostgreSQL 19 smoke test: verify clean V1->V2 starts with `GET /api/v1/users` == `[]`, create two real users manually, run concurrent active sessions, confirm isolated PRs/history/rotation/weekly volume, verify cross-user `404`s and missing-header `400`s, and check `/v3/api-docs` / Swagger UI header parameter.
 
 ### **Issue \#40 — Multi-user frontend: profile switcher dropdown, `localStorage` cache & `X-User-Id` wiring**
 * **Goal:** Let household members add their real profiles directly in-app (including clean first-run onboarding when zero users exist), switch profiles from a compact header dropdown, remember their selection in `localStorage` for future gym visits, and send `X-User-Id` automatically on every domain API request.
@@ -319,12 +308,12 @@ All endpoints live under `/api/v1`, validate payloads with Bean Validation (`@Va
 * Add `PATCH /api/v1/sessions/{id}/sets/{setId}` (and/or session timestamp editing) to fix a logged set or missed cardio duration after the fact.  
 * (Optional) Add an end-of-session PR highlights list on `PATCH /api/v1/sessions/{sessionId}/complete` showing only the single highest peak PR per exercise for that workout.  
 * Add multi-category PR tracking (separate raw weight PR, rep PR, bodyweight rep PR, and volume PR) beyond Epley e1RM.  
-* Full catalog decoupling (`V2` Flyway migration): replace `exercises.workout_day_id` with a Many-to-Many `workout_day_exercises` join table (allowing the same machine to appear on multiple template days with unified history) and optionally make `workout_sessions.workout_day_id` nullable for ad-hoc freestyle sessions (updating `GET /api/v1/rotation/next` to skip freestyle sessions when calculating the next rotation day).  
+* Full catalog decoupling (`V3+` Flyway migration): replace `exercises.workout_day_id` with a Many-to-Many `workout_day_exercises` join table (allowing the same machine to appear on multiple template days with unified history) and optionally make `workout_sessions.workout_day_id` nullable for ad-hoc freestyle sessions (updating `GET /api/v1/rotation/next` to skip freestyle sessions when calculating the next rotation day).  
 * Optional static `X-API-Key` auth layer on top of multi-user `X-User-Id` if the API is ever exposed beyond private Tailscale access (note: 2-user household schema & `X-User-Id` profile switcher promoted to Ready Queue).  
 * Extend `GET /api/v1/stats/weekly-volume` with an optional flexible date range (e.g., custom `days` window beyond 7 days or a multi-week `DATE_TRUNC('week', completed_at)` time-series endpoint) for longer-term volume trends and future frontend/dashboard charts.  
 * Frontend enhancements deferred past Milestone 4: offline-first IndexedDB write queue, interactive multi-week progression chart libraries, custom UI themes, and a lightweight Vitest unit-test suite for pure frontend helpers (`formatRelativeDate`, weight/rep parsers, date stepping).  
 * Inspect retired (archived) machine history directly without reactivating first (note: archived catalog browser & 1-tap reactivation for workout days/exercises promoted to Ready Queue).  
-* Testcontainers PostgreSQL integration & concurrency tests: add `@Testcontainers` tests running real PostgreSQL 19 to verify Flyway migrations, SQL queries, and multi-threaded race-condition behavior (concurrent `POST /sessions` against `idx_one_active_session`, concurrent `PATCH /complete` vs. `DELETE /sets/{setId}` / `POST /sets` `SELECT ... FOR UPDATE` row locking, and `startSession` vs. concurrent `PATCH /workout-days/{id}` archival; production row locking shipped in Issue \#33).  
+* Testcontainers PostgreSQL integration & concurrency tests: add `@Testcontainers` tests running real PostgreSQL 19 to verify Flyway migrations (`V1 -> V2` clean & populated upgrades, composite FKs), SQL queries, cross-user `404` isolation, and multi-threaded race-condition behavior (concurrent `POST /sessions` against `idx_one_active_session`, concurrent `PATCH /complete` vs. `DELETE /sets/{setId}` / `POST /sets` `SELECT ... FOR UPDATE` row locking, and `startSession` vs. concurrent `PATCH /workout-days/{id}` archival; production row locking shipped in Issue \#33).  
 
 ## **Sprint Workflow Protocol (Git-Native Antigravity Workflow)**
 
