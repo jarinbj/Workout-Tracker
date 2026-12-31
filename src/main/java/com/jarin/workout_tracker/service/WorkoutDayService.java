@@ -39,7 +39,11 @@ public class WorkoutDayService {
         this.workoutSessionRepository = workoutSessionRepository;
     }
 
-    public List<WorkoutDay> getActiveWorkoutDays(Long userId) {
+    @Transactional(readOnly = true)
+    public List<WorkoutDay> getWorkoutDays(Long userId, boolean includeArchived) {
+        if (includeArchived) {
+            return workoutDayRepository.findAll(userId);
+        }
         return workoutDayRepository.findAllActive(userId);
     }
 

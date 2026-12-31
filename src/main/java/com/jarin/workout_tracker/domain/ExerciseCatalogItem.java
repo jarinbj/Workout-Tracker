@@ -4,6 +4,7 @@ public record ExerciseCatalogItem(
         Long id,
         Long workoutDayId,
         String workoutDayName,
+        boolean workoutDayIsActive,
         String name,
         String muscleGroup,
         EquipmentType equipmentType,

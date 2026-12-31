@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Activity,
+  Archive,
   ChevronRight,
   Clock,
   Dumbbell,
@@ -21,6 +22,7 @@ import type {
 } from '../api/types';
 import { AddExerciseModal } from '../components/AddExerciseModal';
 import { AddWorkoutDayModal } from '../components/AddWorkoutDayModal';
+import { ArchivedCatalogModal } from '../components/ArchivedCatalogModal';
 import { BottomNav } from '../components/BottomNav';
 import {
   EditExerciseModal,
@@ -65,6 +67,7 @@ export function RotationHomePage() {
   const [addDayOpen, setAddDayOpen] = useState(false);
   const [addExerciseOpen, setAddExerciseOpen] = useState(false);
   const [editDayOpen, setEditDayOpen] = useState(false);
+  const [archivedOpen, setArchivedOpen] = useState(false);
   const [editingExercise, setEditingExercise] =
     useState<EditableExercise | null>(null);
   const [editExerciseFocusNotes, setEditExerciseFocusNotes] = useState(false);
@@ -294,6 +297,14 @@ export function RotationHomePage() {
     void loadHome({ targetDayId: selectedDay?.id });
   }
 
+  function handleWorkoutDayReactivated(reactivated: WorkoutDayResponse) {
+    void loadHome({ targetDayId: selectedDay?.id ?? reactivated.id });
+  }
+
+  function handleExerciseReactivated(reactivated: ExerciseResponse) {
+    void loadHome({ targetDayId: selectedDay?.id ?? reactivated.workoutDayId });
+  }
+
   const suggestedRotationOrder = useMemo(() => {
     if (workoutDays.length === 0) {
       return 1;
@@ -387,6 +398,14 @@ export function RotationHomePage() {
               </button>
               <button
                 type="button"
+                onClick={() => setArchivedOpen(true)}
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 text-sm font-semibold text-amber-200 transition hover:bg-amber-500/20 active:scale-[0.98]"
+              >
+                <Archive className="h-4 w-4" />
+                Archived
+              </button>
+              <button
+                type="button"
                 onClick={() => void loadHome()}
                 className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-slate-800 px-4 text-sm font-semibold text-slate-100 transition hover:bg-slate-700"
               >
@@ -446,14 +465,24 @@ export function RotationHomePage() {
                       </span>
                     )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setAddDayOpen(true)}
-                    className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-slate-700/80 bg-slate-900 px-2.5 text-xs font-semibold text-emerald-300 transition hover:border-emerald-500/50 hover:bg-slate-800 active:scale-95"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    Day
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setArchivedOpen(true)}
+                      className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-slate-700/80 bg-slate-900 px-2.5 text-xs font-semibold text-slate-300 transition hover:border-amber-500/50 hover:bg-slate-800 hover:text-amber-200 active:scale-95"
+                    >
+                      <Archive className="h-3.5 w-3.5" />
+                      Archived
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAddDayOpen(true)}
+                      className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-slate-700/80 bg-slate-900 px-2.5 text-xs font-semibold text-emerald-300 transition hover:border-emerald-500/50 hover:bg-slate-800 active:scale-95"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Day
+                    </button>
+                  </div>
                 </div>
 
                 <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
@@ -724,6 +753,13 @@ export function RotationHomePage() {
         }}
         onUpdated={handleExerciseUpdated}
         onArchived={handleExerciseArchived}
+      />
+
+      <ArchivedCatalogModal
+        open={archivedOpen}
+        onClose={() => setArchivedOpen(false)}
+        onDayReactivated={handleWorkoutDayReactivated}
+        onExerciseReactivated={handleExerciseReactivated}
       />
 
       <BottomNav />

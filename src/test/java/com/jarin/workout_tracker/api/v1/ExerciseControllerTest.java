@@ -57,10 +57,10 @@ class ExerciseControllerTest {
     }
 
     @Test
-    void listActiveExercises_returnsOkWithOrderedCatalog() throws Exception {
-        when(exerciseService.listActiveExercises(USER_ID)).thenReturn(List.of(
-                new ExerciseCatalogItem(1L, 1L, "Chest & Triceps", "Chest Press Machine", "Chest", EquipmentType.MACHINE, "Seat 4", true),
-                new ExerciseCatalogItem(7L, 2L, "Back & Biceps", "Lat Pulldown", "Back", EquipmentType.MACHINE, null, true)
+    void listExercises_defaultReturnsOkWithOrderedActiveCatalog() throws Exception {
+        when(exerciseService.listExercises(USER_ID, false)).thenReturn(List.of(
+                new ExerciseCatalogItem(1L, 1L, "Chest & Triceps", true, "Chest Press Machine", "Chest", EquipmentType.MACHINE, "Seat 4", true),
+                new ExerciseCatalogItem(7L, 2L, "Back & Biceps", true, "Lat Pulldown", "Back", EquipmentType.MACHINE, null, true)
         ));
 
         mockMvc.perform(get("/api/v1/exercises")
@@ -70,6 +70,7 @@ class ExerciseControllerTest {
                 .andExpect(jsonPath("$[0].id").value(1))
                 .andExpect(jsonPath("$[0].workoutDayId").value(1))
                 .andExpect(jsonPath("$[0].workoutDayName").value("Chest & Triceps"))
+                .andExpect(jsonPath("$[0].workoutDayIsActive").value(true))
                 .andExpect(jsonPath("$[0].name").value("Chest Press Machine"))
                 .andExpect(jsonPath("$[0].muscleGroup").value("Chest"))
                 .andExpect(jsonPath("$[0].equipmentType").value("MACHINE"))
@@ -77,14 +78,53 @@ class ExerciseControllerTest {
                 .andExpect(jsonPath("$[0].isActive").value(true))
                 .andExpect(jsonPath("$[1].id").value(7))
                 .andExpect(jsonPath("$[1].workoutDayName").value("Back & Biceps"))
+                .andExpect(jsonPath("$[1].workoutDayIsActive").value(true))
                 .andExpect(jsonPath("$[1].defaultNotes").isEmpty());
 
-        verify(exerciseService).listActiveExercises(USER_ID);
+        verify(exerciseService).listExercises(USER_ID, false);
     }
 
     @Test
-    void listActiveExercises_returnsOkWithEmptyArrayWhenCatalogEmpty() throws Exception {
-        when(exerciseService.listActiveExercises(USER_ID)).thenReturn(List.of());
+    void listExercises_includeArchivedTrue_returnsArchivedExercisesAndParentDayStatus() throws Exception {
+        when(exerciseService.listExercises(USER_ID, true)).thenReturn(List.of(
+                new ExerciseCatalogItem(1L, 1L, "Chest & Triceps", true, "Chest Press Machine", "Chest", EquipmentType.MACHINE, "Seat 4", true),
+                new ExerciseCatalogItem(2L, 1L, "Chest & Triceps", true, "Pec Deck", "Chest", EquipmentType.MACHINE, null, false),
+                new ExerciseCatalogItem(24L, 5L, "Cardio & Core", false, "Stair Climber", "Cardio", EquipmentType.CARDIO, null, false)
+        ));
+
+        mockMvc.perform(get("/api/v1/exercises")
+                        .param("includeArchived", "true")
+                        .header(USER_HEADER, "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(3))
+                .andExpect(jsonPath("$[0].isActive").value(true))
+                .andExpect(jsonPath("$[0].workoutDayIsActive").value(true))
+                .andExpect(jsonPath("$[1].id").value(2))
+                .andExpect(jsonPath("$[1].isActive").value(false))
+                .andExpect(jsonPath("$[1].workoutDayIsActive").value(true))
+                .andExpect(jsonPath("$[2].id").value(24))
+                .andExpect(jsonPath("$[2].workoutDayName").value("Cardio & Core"))
+                .andExpect(jsonPath("$[2].isActive").value(false))
+                .andExpect(jsonPath("$[2].workoutDayIsActive").value(false));
+
+        verify(exerciseService).listExercises(USER_ID, true);
+    }
+
+    @Test
+    void listExercises_invalidIncludeArchivedParam_returnsBadRequestProblemDetail() throws Exception {
+        mockMvc.perform(get("/api/v1/exercises")
+                        .param("includeArchived", "notabool")
+                        .header(USER_HEADER, "1"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Invalid Parameter"))
+                .andExpect(jsonPath("$.detail").value("Invalid value for parameter 'includeArchived'."));
+
+        verifyNoInteractions(exerciseService);
+    }
+
+    @Test
+    void listExercises_returnsOkWithEmptyArrayWhenCatalogEmpty() throws Exception {
+        when(exerciseService.listExercises(USER_ID, false)).thenReturn(List.of());
 
         mockMvc.perform(get("/api/v1/exercises")
                         .header(USER_HEADER, "1"))
@@ -92,7 +132,7 @@ class ExerciseControllerTest {
                 .andExpect(jsonPath("$").isArray())
                 .andExpect(jsonPath("$.length()").value(0));
 
-        verify(exerciseService).listActiveExercises(USER_ID);
+        verify(exerciseService).listExercises(USER_ID, false);
     }
 
     @Test

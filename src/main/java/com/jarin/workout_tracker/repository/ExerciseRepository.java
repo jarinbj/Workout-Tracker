@@ -148,6 +148,7 @@ public class ExerciseRepository {
                 SELECT e.id,
                        e.workout_day_id,
                        wd.name AS workout_day_name,
+                       wd.is_active AS workout_day_is_active,
                        e.name,
                        e.muscle_group,
                        e.equipment_type,
@@ -159,6 +160,29 @@ public class ExerciseRepository {
                   AND wd.user_id = :userId
                   AND e.is_active = TRUE
                   AND wd.is_active = TRUE
+                ORDER BY wd.rotation_order ASC, e.name ASC
+                """;
+        return jdbcClient.sql(sql)
+                .param("userId", userId)
+                .query(ExerciseCatalogItem.class)
+                .list();
+    }
+
+    public List<ExerciseCatalogItem> findAllWithWorkoutDay(Long userId) {
+        String sql = """
+                SELECT e.id,
+                       e.workout_day_id,
+                       wd.name AS workout_day_name,
+                       wd.is_active AS workout_day_is_active,
+                       e.name,
+                       e.muscle_group,
+                       e.equipment_type,
+                       e.default_notes,
+                       e.is_active
+                FROM exercises e
+                JOIN workout_days wd ON wd.id = e.workout_day_id
+                WHERE e.user_id = :userId
+                  AND wd.user_id = :userId
                 ORDER BY wd.rotation_order ASC, e.name ASC
                 """;
         return jdbcClient.sql(sql)

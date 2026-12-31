@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
@@ -34,10 +35,11 @@ public class ExerciseController {
     }
 
     @GetMapping
-    public List<ExerciseCatalogItemResponse> listActiveExercises(
-            @RequestAttribute(UserContextInterceptor.USER_ID_ATTRIBUTE) Long userId
+    public List<ExerciseCatalogItemResponse> listExercises(
+            @RequestAttribute(UserContextInterceptor.USER_ID_ATTRIBUTE) Long userId,
+            @RequestParam(defaultValue = "false") boolean includeArchived
     ) {
-        return exerciseService.listActiveExercises(userId).stream()
+        return exerciseService.listExercises(userId, includeArchived).stream()
                 .map(ExerciseCatalogItemResponse::from)
                 .toList();
     }

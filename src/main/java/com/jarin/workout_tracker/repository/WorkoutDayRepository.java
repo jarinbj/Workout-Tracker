@@ -22,7 +22,20 @@ public class WorkoutDayRepository {
                 FROM workout_days
                 WHERE user_id = :userId
                   AND is_active = TRUE
-                ORDER BY rotation_order
+                ORDER BY rotation_order ASC
+                """;
+        return jdbcClient.sql(sql)
+                .param("userId", userId)
+                .query(WorkoutDay.class)
+                .list();
+    }
+
+    public List<WorkoutDay> findAll(Long userId) {
+        String sql = """
+                SELECT id, name, rotation_order, is_active
+                FROM workout_days
+                WHERE user_id = :userId
+                ORDER BY rotation_order ASC
                 """;
         return jdbcClient.sql(sql)
                 .param("userId", userId)

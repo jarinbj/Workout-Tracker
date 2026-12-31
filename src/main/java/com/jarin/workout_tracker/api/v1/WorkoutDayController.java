@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
@@ -35,9 +36,10 @@ public class WorkoutDayController {
 
     @GetMapping
     public List<WorkoutDayResponse> getWorkoutDays(
-            @RequestAttribute(UserContextInterceptor.USER_ID_ATTRIBUTE) Long userId
+            @RequestAttribute(UserContextInterceptor.USER_ID_ATTRIBUTE) Long userId,
+            @RequestParam(defaultValue = "false") boolean includeArchived
     ) {
-        return workoutDayService.getActiveWorkoutDays(userId).stream()
+        return workoutDayService.getWorkoutDays(userId, includeArchived).stream()
                 .map(WorkoutDayResponse::from)
                 .toList();
     }

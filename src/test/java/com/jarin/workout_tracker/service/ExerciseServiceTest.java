@@ -187,24 +187,41 @@ class ExerciseServiceTest {
     }
 
     @Test
-    void listActiveExercises_returnsOrderedCatalogItems() {
+    void listExercises_defaultActiveOnly_returnsOrderedActiveCatalogItems() {
         List<ExerciseCatalogItem> expected = List.of(
-                new ExerciseCatalogItem(1L, 1L, "Chest & Triceps", "Chest Press Machine", "Chest", EquipmentType.MACHINE, "Seat 4", true),
-                new ExerciseCatalogItem(7L, 2L, "Back & Biceps", "Lat Pulldown", "Back", EquipmentType.MACHINE, null, true)
+                new ExerciseCatalogItem(1L, 1L, "Chest & Triceps", true, "Chest Press Machine", "Chest", EquipmentType.MACHINE, "Seat 4", true),
+                new ExerciseCatalogItem(7L, 2L, "Back & Biceps", true, "Lat Pulldown", "Back", EquipmentType.MACHINE, null, true)
         );
         when(exerciseRepository.findAllActiveWithWorkoutDay(USER_ID)).thenReturn(expected);
 
-        List<ExerciseCatalogItem> actual = exerciseService.listActiveExercises(USER_ID);
+        List<ExerciseCatalogItem> actual = exerciseService.listExercises(USER_ID, false);
 
         assertEquals(expected, actual);
         verify(exerciseRepository).findAllActiveWithWorkoutDay(USER_ID);
+        verify(exerciseRepository, never()).findAllWithWorkoutDay(any());
     }
 
     @Test
-    void listActiveExercises_returnsEmptyListWhenNoActiveExercisesExist() {
+    void listExercises_includeArchivedTrue_returnsAllUserCatalogItemsWithParentDayStatus() {
+        List<ExerciseCatalogItem> expected = List.of(
+                new ExerciseCatalogItem(1L, 1L, "Chest & Triceps", true, "Chest Press Machine", "Chest", EquipmentType.MACHINE, "Seat 4", true),
+                new ExerciseCatalogItem(2L, 1L, "Chest & Triceps", true, "Pec Deck", "Chest", EquipmentType.MACHINE, null, false),
+                new ExerciseCatalogItem(24L, 5L, "Cardio & Core", false, "Stair Climber", "Cardio", EquipmentType.CARDIO, "Level 6", false)
+        );
+        when(exerciseRepository.findAllWithWorkoutDay(OTHER_USER_ID)).thenReturn(expected);
+
+        List<ExerciseCatalogItem> actual = exerciseService.listExercises(OTHER_USER_ID, true);
+
+        assertEquals(expected, actual);
+        verify(exerciseRepository).findAllWithWorkoutDay(OTHER_USER_ID);
+        verify(exerciseRepository, never()).findAllActiveWithWorkoutDay(any());
+    }
+
+    @Test
+    void listExercises_returnsEmptyListWhenNoActiveExercisesExist() {
         when(exerciseRepository.findAllActiveWithWorkoutDay(USER_ID)).thenReturn(List.of());
 
-        List<ExerciseCatalogItem> actual = exerciseService.listActiveExercises(USER_ID);
+        List<ExerciseCatalogItem> actual = exerciseService.listExercises(USER_ID, false);
 
         assertTrue(actual.isEmpty());
         verify(exerciseRepository).findAllActiveWithWorkoutDay(USER_ID);

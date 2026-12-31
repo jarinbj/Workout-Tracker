@@ -59,7 +59,7 @@ class WorkoutDayServiceTest {
     private WorkoutDayService workoutDayService;
 
     @Test
-    void getActiveWorkoutDays() {
+    void getWorkoutDays_defaultActiveOnly_queriesFindAllActiveForUser() {
         List<WorkoutDay> expected = List.of(
                 new WorkoutDay(1L, "Chest & Triceps", 1, true),
                 new WorkoutDay(2L, "Back & Biceps", 2, true),
@@ -67,10 +67,26 @@ class WorkoutDayServiceTest {
         );
 
         when(workoutDayRepository.findAllActive(USER_ID)).thenReturn(expected);
-        List<WorkoutDay> activeWorkoutDays = workoutDayService.getActiveWorkoutDays(USER_ID);
+        List<WorkoutDay> activeWorkoutDays = workoutDayService.getWorkoutDays(USER_ID, false);
 
         assertEquals(expected, activeWorkoutDays);
         verify(workoutDayRepository).findAllActive(USER_ID);
+        verify(workoutDayRepository, never()).findAll(any());
+    }
+
+    @Test
+    void getWorkoutDays_includeArchivedTrue_queriesFindAllForUser() {
+        List<WorkoutDay> expected = List.of(
+                new WorkoutDay(1L, "Chest & Triceps", 1, true),
+                new WorkoutDay(5L, "Cardio & Core", 5, false)
+        );
+
+        when(workoutDayRepository.findAll(OTHER_USER_ID)).thenReturn(expected);
+        List<WorkoutDay> allWorkoutDays = workoutDayService.getWorkoutDays(OTHER_USER_ID, true);
+
+        assertEquals(expected, allWorkoutDays);
+        verify(workoutDayRepository).findAll(OTHER_USER_ID);
+        verify(workoutDayRepository, never()).findAllActive(any());
     }
 
     @Test

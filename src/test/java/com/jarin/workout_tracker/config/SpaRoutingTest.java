@@ -112,7 +112,7 @@ class SpaRoutingTest {
     @Test
     void apiRoutes_continueMatchingControllersAndReturnProblemDetail404WhenUnknown() throws Exception {
         when(userService.existsById(1L)).thenReturn(true);
-        when(workoutDayService.getActiveWorkoutDays(1L))
+        when(workoutDayService.getWorkoutDays(1L, false))
                 .thenReturn(List.of(new WorkoutDay(1L, "Chest & Triceps", 1, true)));
 
         mockMvc.perform(get("/api/v1/workout-days")
