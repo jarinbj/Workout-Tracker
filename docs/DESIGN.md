@@ -179,9 +179,9 @@ All endpoints live under `/api/v1`, validate payloads with Bean Validation (`@Va
 
 ## **Current Snapshot**
 
-* **Active Milestone:** Pre-Field-Test Hardening Sprint Complete (Milestones 1, 2, 3, 4, 4+ Catalog Edit/Archive & Pre-Field-Test Hardening Complete — Ready for Gym Field Test & Next Sprint; Milestone 5: AWS S3 Offsite Backups parked in Long-Term Deferred / Parking Lot)  
+* **Active Milestone:** Household Multi-User & Catalog/Timed-Set Sprint Planned (Milestones 1, 2, 3, 4, 4+ Catalog Edit/Archive & Pre-Field-Test Hardening Complete; 4 tickets queued in Ready Queue; Milestone 5: AWS S3 Offsite Backups parked in Long-Term Deferred / Parking Lot)  
 * **Last Completed Issue:** Issue \#35 (Support optional IANA `timeZone` on weekly volume stats for local-week alignment — `StatsController` optional `timeZone` query param; `StatsService` defaulting omitted `timeZone` to `ZoneId.of("UTC")`, trimming explicit values, rejecting blank/invalid/ambiguous zones via `InvalidRequestException` -> `400` RFC 7807 `ProblemDetail`, and computing DST-safe half-open `[windowStart, windowEnd)` bounds via `atStartOfDay(zoneId)` with zero SQL changes; additive `timeZone` echoed in `WeeklyVolume`, `WeeklyVolumeResponse`, and frontend `api/types.ts`; `api/client.ts` & `WeeklyVolumePage` sending browser IANA zone via `Intl.DateTimeFormat().resolvedOptions().timeZone` with `'UTC'` fallback, renaming `snapToMonday`, and displaying local `Mon–Sun` labels; +7 `StatsServiceTest`/`StatsControllerTest` tests covering Sunday-evening MST rollover, 167h spring-forward & 169h fall-back DST weeks, and invalid/blank `timeZone`; `148/148` backend tests passing, `npm.cmd run build` clean, `27/27` live PostgreSQL 19 & OpenAPI smoke assertions verified) — merged December 30, 2026 (PR \#38)  
-* **Next Active Issue:** None queued (Ready Queue empty — ready to deploy to Proxmox for gym field testing or run `/plan-sprint` for the next sprint)  
+* **Next Active Issue:** Issue \#39 — Multi-user backend: `V2` migration, `/api/v1/users`, and strict `X-User-Id` scoping  
 * **Live Endpoints:** `GET /api/v1/health`, `GET /api/v1/workout-days`, `POST /api/v1/workout-days`, `PATCH /api/v1/workout-days/{id}`, `GET /api/v1/workout-days/{id}/last-session`, `GET /api/v1/rotation/next`, `GET /api/v1/exercises`, `POST /api/v1/exercises`, `PATCH /api/v1/exercises/{id}`, `GET /api/v1/exercises/{id}/history`, `POST /api/v1/sessions`, `GET /api/v1/sessions/{sessionId}`, `POST /api/v1/sessions/{sessionId}/sets`, `DELETE /api/v1/sessions/{sessionId}/sets/{setId}`, `PATCH /api/v1/sessions/{sessionId}/complete`, `PATCH /api/v1/sessions/{sessionId}/abandon`, `GET /api/v1/stats/weekly-volume`  
 * **Current Flyway State:** `src/main/resources/db/migration/V1__init.sql` (schema \+ indexes) and `src/main/resources/db/local/R__seed_rotation.sql` (local-only repeatable seed with 5 workout days and 24 exercises)  
 * **Architecture:** Strict one-way package-by-layer (`api/v1`, `api/v1/dto`, `service`, `repository`, `domain`, `exception`, `config`)  
@@ -213,7 +213,96 @@ All endpoints live under `/api/v1`, validate payloads with Bean Validation (`@Va
 
 ## **Up Next (Ready Queue)**
 
-* *(Empty — Pre-Field-Test Hardening Sprint complete. Ready for Proxmox deploy & live gym field test, or run `/plan-sprint` to queue the next batch of issues from the Parking Lot.)*  
+### **Issue \#39 — Multi-user backend: `V2` migration, `/api/v1/users`, and strict `X-User-Id` scoping**
+* **Goal:** Support independent multi-user household tracking (isolated workout days, exercises, pin notes, rotations, live sessions, PRs, history, and weekly volume per person) while keeping all 16 existing domain endpoint URLs unchanged via a required `X-User-Id` header—and keeping production clean with **no seeded users** (ADR-03 compliant).
+* **Scope:**
+  * Add Flyway migration `src/main/resources/db/migration/V2__add_users.sql`: create `users (id BIGSERIAL PRIMARY KEY, name VARCHAR(80) NOT NULL UNIQUE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())` with **no default seeded user on a clean database**; add `user_id BIGINT REFERENCES users(id)` to `workout_days`, `exercises`, and `workout_sessions` (if pre-existing V1 rows exist during an in-place upgrade, conditionally backfill them to a single migration owner row and sync `users_id_seq`; on a clean DB, `users` stays empty `[]`); enforce `NOT NULL` on `user_id`; replace global `workout_days` uniqueness with `UNIQUE (user_id, name)` and `UNIQUE (user_id, rotation_order)`; rebuild `idx_one_active_session` on `(user_id, status) WHERE status = 'IN_PROGRESS'`; add user-scoped supporting indexes. Update local-only `src/main/resources/db/local/R__seed_rotation.sql` (ADR-03) to seed a local dev user and attach the 5 local rotation days/24 exercises to it idempotently.
+  * Add user endpoints (`UserController`, `UserService`, `UserRepository`, `User` domain record, DTOs) exempt from `X-User-Id`: `GET /api/v1/users` (ordered by `id ASC`, returns `[]` on a fresh DB), `POST /api/v1/users` (`@NotBlank @Size(max = 80)`, trimmed, `201` + `Location`, duplicate -> `409`), and `PATCH /api/v1/users/{id}` (rename, trimmed, `404`/`409`).
+  * Add centralized `X-User-Id` header validation & resolution (e.g., Spring `HandlerInterceptor` + request attribute / argument resolver) across all `/api/v1/**` routes except `/api/v1/health` and `/api/v1/users/**`: missing/blank/non-numeric/`<= 0` -> `400` RFC 7807 `ProblemDetail`; unknown user ID -> `404` RFC 7807 `ProblemDetail`. Add springdoc `OpenApiCustomizer` so Swagger UI exposes the `X-User-Id` header parameter on user-scoped endpoints.
+  * Thread `userId` through all domain Controllers -> Services -> Repositories (`WorkoutDayRepository`, `ExerciseRepository`, `WorkoutSessionRepository`, `ExerciseSetRepository`, `StatsRepository`), enforcing `user_id = :userId` on every query and mutation (including ADR-07 cross-day history/PR/last-session/weekly-volume SQL).
+* **Edge Cases:**
+  * Clean/empty database migrates via `V2__add_users.sql` with **zero rows in `users`** (`GET /api/v1/users` returns `[]`), and first manual `POST /api/v1/users` receives `id = 1`.
+  * Populated V1 database (if upgrading with existing data) migrates with zero data loss and `users_id_seq` synced so the next `POST /api/v1/users` has no PK collision.
+  * Two users run simultaneous `IN_PROGRESS` sessions (both succeed; each user still gets `409 Conflict` if attempting a second concurrent active session of their own).
+  * Two users can share identical `workout_days.name` and `rotation_order` values; duplicates within the same user still return `409 Conflict`.
+  * Cross-user access or mutation (`GET/PATCH` another user's day/exercise/session, `DELETE` another user's set, or logging another user's `exerciseId` into one's own session) returns `404 Not Found`.
+  * Missing, blank, malformed, zero, or negative `X-User-Id` returns `400 ProblemDetail`; nonexistent user ID returns `404 ProblemDetail`; `/api/v1/health` and `/api/v1/users/**` succeed without `X-User-Id`.
+* **Acceptance Criteria:**
+  * `V2__add_users.sql` runs cleanly on an empty DB (leaving `users` empty `[]`) and safely handles an existing populated V1 DB.
+  * `GET /api/v1/users`, `POST /api/v1/users`, and `PATCH /api/v1/users/{id}` meet validation and RFC 7807 contracts.
+  * All 16 domain endpoints require a valid `X-User-Id` and completely isolate catalog, rotation, live sessions, PRs, history, and weekly volume per user.
+  * `.\mvnw.cmd test` passes 100% DB-free with updated and new unit/`@WebMvcTest` suites.
+* **Unit Test / Verification Checklist:**
+  * `UserServiceTest` & `UserControllerTest` covering empty list `[]`, create, trim, duplicate `409`, rename, and `404`.
+  * Interceptor & controller `@WebMvcTest` cases for missing/malformed `X-User-Id` (`400`), unknown user (`404`), and exempt `/health` & `/users` routes.
+  * Updated service/controller tests verifying `userId` scoping and cross-user `404` isolation across all 5 domain services.
+  * Live PostgreSQL 19 smoke test: verify clean V1->V2 starts with `GET /api/v1/users` == `[]`, create two real users manually, run concurrent active sessions, confirm isolated PRs/history/rotation/weekly volume, verify cross-user `404`s and missing-header `400`s, and check `/v3/api-docs` / Swagger UI header parameter.
+
+### **Issue \#40 — Multi-user frontend: profile switcher dropdown, `localStorage` cache & `X-User-Id` wiring**
+* **Goal:** Let household members add their real profiles directly in-app (including clean first-run onboarding when zero users exist), switch profiles from a compact header dropdown, remember their selection in `localStorage` for future gym visits, and send `X-User-Id` automatically on every domain API request.
+* **Scope:**
+  * Add `UserResponse`, `CreateUserRequest`, `UpdateUserRequest` in `frontend/src/api/types.ts` and `listUsers`, `createUser`, `updateUser` + automatic `X-User-Id` header injection in `frontend/src/api/client.ts` (for all domain routes, excluding `/api/v1/users/**`).
+  * Add `UserContext` + `userStorage.ts` (`localStorage` persistence for `selectedUserId`): bootstrap `GET /api/v1/users` before rendering user-scoped pages; if `users` is empty (`[]`), render a clean first-run **"Create Your First Profile"** onboarding screen without firing any domain API calls; otherwise validate the cached ID against returned users and fall back gracefully to the first user if missing/stale.
+  * Add a compact mobile-friendly profile switcher dropdown in the header of `RotationHomePage`, `HistoryPage`, and `WeeklyVolumePage` (and display the active profile indicator on `ActiveSessionPage`), plus a lightweight **Manage Profiles** modal to add a new person or rename an existing person directly from a phone.
+  * Ensure switching profiles immediately updates `localStorage`, resets/reloads user-scoped views cleanly without race conditions, clears stale `?exerciseId=`/`?fromSession=` query params on `HistoryPage`, and navigates away from `/session/:sessionId` back to `/` if switched mid-session.
+* **Edge Cases:**
+  * Fresh production DB with zero users (`GET /api/v1/users` -> `[]`): shows first-run profile creation screen with zero `400`/`404` console errors; creating User #1 immediately selects them, saves to `localStorage`, and lands on the empty-catalog onboarding state (`Add Workout Day`).
+  * Stale or invalid `localStorage` `selectedUserId` (e.g., after DB reset) auto-recovers to the first user (or onboarding screen if `[]`) without triggering a `404` loop.
+  * Rapid profile switching does not leak stale responses from the prior user into the newly selected user's screen.
+  * Switching users while on `/history?exerciseId=12` clears stale query parameters instead of displaying a `404` error banner.
+  * Long user names truncate cleanly on `390×844` mobile headers while keeping `44px` tap targets.
+* **Acceptance Criteria:**
+  * Fresh DB with zero users shows a clean first-run profile creation flow and makes zero user-scoped API calls until a profile exists.
+  * Selected profile persists across full page reloads and scopes Rotation Home, Active Session, History, and Weekly Volume strictly to that user.
+  * Users can add and rename household profiles directly in-app with inline RFC 7807 `400`/`409` validation.
+  * Two users can run independent active sessions simultaneously across tabs/devices.
+  * `npm.cmd run build` passes cleanly and live `390×844` mobile browser E2E walkthrough passes with zero console errors.
+* **Unit Test / Verification Checklist:**
+  * `npm.cmd run build` (`tsc -b` + Vite bundle) passes cleanly.
+  * Live `390×844` mobile browser walkthrough against local Spring Boot + PostgreSQL 19: verify empty-users onboarding screen (0 console errors), create Person #1 and Person #2, rename a profile, verify reload persistence, run concurrent active sessions for both users, switch profiles across all 3 tabs + `?exerciseId=`, and test stale `localStorage` fallback.
+
+### **Issue \#41 — Archived catalog browser & 1-tap reactivation (workout days & exercises)**
+* **Goal:** Allow users to view their archived workout days and exercises in-app and reactivate them in 1 tap—restoring them to active rotation with all ADR-01/ADR-07 history and PRs intact.
+* **Scope:**
+  * **Backend:** Add optional `?includeArchived=true` (default `false`) query parameter to `GET /api/v1/workout-days` and `GET /api/v1/exercises` (scoped by `X-User-Id`). Extend `ExerciseCatalogItem` / `ExerciseCatalogItemResponse` with additive `boolean workoutDayIsActive` so clients can tell when an archived exercise's parent workout day is also archived. Keep default `includeArchived=false` behavior 100% backward compatible.
+  * **Frontend:** Add `includeArchived` option in `api/client.ts` and `workoutDayIsActive` in `api/types.ts`. Add an **Archived** sheet/modal accessible from `RotationHomePage` (including from the empty-catalog state when all days are archived) listing archived workout days and archived exercises separately with 1-tap **Reactivate** buttons (`PATCH /workout-days/{id}` / `PATCH /exercises/{id}` with `{ isActive: true }`).
+  * Show a clear guidance hint when an exercise's parent day is archived (`!workoutDayIsActive`, instructing the user to reactivate the day first) and surface any backend `409 Conflict` via `ErrorBanner`. Refresh `RotationHomePage` immediately after reactivation.
+* **Edge Cases:**
+  * Archiving the last active workout day renders the empty-catalog view, which MUST still provide access to the Archived sheet so the user is never locked out of restoring their rotation.
+  * Reactivating an exercise whose parent workout day is still archived is prevented/guided in UI and still guarded by the backend's `409 Conflict` rule.
+  * Reactivating a workout day restores its active exercises and rotation slot while keeping individually archived exercises archived until restored separately.
+  * `?includeArchived=true` strictly respects `X-User-Id` isolation (never exposes another user's archived records).
+  * Empty archived list displays a clear empty state.
+* **Acceptance Criteria:**
+  * `GET /api/v1/workout-days?includeArchived=true` and `GET /api/v1/exercises?includeArchived=true` return user-scoped active + archived items (`false` default unchanged).
+  * Users can archive and reactivate both workout days and exercises in-app (including recovering from an all-archived empty state) with last-session benchmarks and history seamlessly restored.
+  * Backend tests (`.\mvnw.cmd test`), `npm.cmd run build`, and live `390×844` mobile browser E2E walkthrough pass.
+* **Unit Test / Verification Checklist:**
+  * Unit & `@WebMvcTest` tests for `WorkoutDayController`/`Service` and `ExerciseController`/`Service` covering `includeArchived=false` (default), `includeArchived=true`, `workoutDayIsActive` mapping, and `X-User-Id` scoping.
+  * Live `390×844` browser E2E verification: archive exercise -> reactivate -> confirm history intact; archive day -> confirm archived-parent hint on child exercise -> reactivate day; archive all days -> open Archived sheet from empty state -> reactivate.
+
+### **Issue \#42 — Support timed sets for non-cardio exercises (e.g., Planks & isometric holds)**
+* **Goal:** Allow logging timed sets (`durationSeconds`, plus optional added weight) on non-cardio exercises such as `BODYWEIGHT` Planks, Dead Hangs, and Wall Sits, and display duration benchmarks and progression cleanly across Active Session, Rotation Home, and History.
+* **Scope:**
+  * **Frontend (`ExerciseLoggerCard.tsx`, `utils/format.ts`, `HistoryPage.tsx`):**
+    * Add a compact **Reps / Time** mode toggle on non-cardio exercise cards in `ExerciseLoggerCard.tsx` (especially `BODYWEIGHT`, and cleanly supporting optional added weight in Time mode for weighted planks/carries) so users can log `durationSeconds` (`Min` / `Sec`) without mislabeling exercises as `CARDIO`.
+    * Auto-select the initial mode (`Time` vs `Reps`) from the latest logged set in the current session or the last completed session benchmark (so a Plank automatically opens in `Time` mode with previous `Min`/`Sec` prefilled).
+    * Fix `formatCompactSet` (`utils/format.ts`) and logged-set display in `ExerciseLoggerCard.tsx` so timed sets with optional added weight render clearly (e.g., `1:30` or `25 lb · 1:00`) instead of dropping duration or showing `25 lb × —`.
+  * **Backend & History Display (`ExerciseSetRepository`, `ExerciseHistoryEntry`, `ExerciseHistoryEntryResponse`, `HistoryPage.tsx`):**
+    * Extend `GET /api/v1/exercises/{id}/history` (`findExerciseHistory` CTE + `LAG()`) with additive, null-safe duration fields: `topDurationSeconds`, `totalDurationSeconds`, and `topDurationDeltaSeconds` (computed across `COMPLETED` sessions strictly by `exercise_id` and `user_id` per ADR-07).
+    * Update `HistoryPage.tsx` so timed exercises (both `CARDIO` and timed `BODYWEIGHT`/isometric holds) display best duration, total duration, and chronological duration delta badges cleanly instead of a generic `"Unweighted / bodyweight"` placeholder.
+* **Edge Cases:**
+  * Weighted timed set (`weightLbs = 25`, `reps = null`, `durationSeconds = 60`): passes existing `LogSetRequest.hasRequiredMetric()` validation, logs cleanly with `isPersonalRecord = false` and `estimated1Rm = null`, and renders as `25 lb · 1:00` in both Active Session and Rotation Home benchmarks.
+  * Switching between `Reps` and `Time` mode mid-card clears stale validation errors and sends only the active mode's metric (`reps: null` in Time mode; `durationSeconds: null` in Reps mode).
+  * Mixed history (an exercise with both timed and rep-based sessions, or transitioning from unweighted to weighted) renders null-safe deltas without `NaN` or broken formatting.
+  * Zero-second duration (`0m 0s`) or seconds `> 59` is rejected client-side and server-side (`400 ProblemDetail`).
+* **Acceptance Criteria:**
+  * Users can log timed sets (with or without added weight) on `BODYWEIGHT` / non-cardio exercises and see them rendered accurately in Active Session, Rotation Home Last-Time pills, and Progression History.
+  * `GET /api/v1/exercises/{id}/history` returns additive `topDurationSeconds`, `totalDurationSeconds`, and `topDurationDeltaSeconds` with accurate `LAG()` deltas and null-safe handling for rep-only exercises.
+  * `.\mvnw.cmd test`, `npm.cmd run build`, and live `390×844` mobile browser E2E walkthrough pass.
+* **Unit Test / Verification Checklist:**
+  * Backend unit & `@WebMvcTest` tests for `ExerciseServiceTest` and `ExerciseControllerTest` covering timed-only, weighted-timed, and rep-only history entries (verifying `topDurationSeconds`, `totalDurationSeconds`, `topDurationDeltaSeconds`, and `null` safety).
+  * Live `390×844` mobile browser E2E walkthrough: create `BODYWEIGHT` "Plank", switch to Time mode, log `1:15` and weighted `25 lb · 1:00`, complete session, verify Rotation Home benchmark pills, start next session verifying auto-default to Time mode with prefilled duration, and verify History duration + delta display.
 
 ## **Parking Lot / Deferred Follow-Ups**
 
@@ -231,10 +320,10 @@ All endpoints live under `/api/v1`, validate payloads with Bean Validation (`@Va
 * (Optional) Add an end-of-session PR highlights list on `PATCH /api/v1/sessions/{sessionId}/complete` showing only the single highest peak PR per exercise for that workout.  
 * Add multi-category PR tracking (separate raw weight PR, rep PR, bodyweight rep PR, and volume PR) beyond Epley e1RM.  
 * Full catalog decoupling (`V2` Flyway migration): replace `exercises.workout_day_id` with a Many-to-Many `workout_day_exercises` join table (allowing the same machine to appear on multiple template days with unified history) and optionally make `workout_sessions.workout_day_id` nullable for ad-hoc freestyle sessions (updating `GET /api/v1/rotation/next` to skip freestyle sessions when calculating the next rotation day).  
-* 2-user household support (future Flyway migration): add a lightweight `users` table with static per-user `X-API-Key` header auth over Tailscale, backfill `user_id` (defaulting existing records to user 1\) on user-scoped tables so each user has independent rotations, PRs, and machine `default_notes`, and rebuild `idx_one_active_session` on `(user_id, status)` so both users can log concurrent active sessions without hitting a 409 Conflict.  
+* Optional static `X-API-Key` auth layer on top of multi-user `X-User-Id` if the API is ever exposed beyond private Tailscale access (note: 2-user household schema & `X-User-Id` profile switcher promoted to Ready Queue).  
 * Extend `GET /api/v1/stats/weekly-volume` with an optional flexible date range (e.g., custom `days` window beyond 7 days or a multi-week `DATE_TRUNC('week', completed_at)` time-series endpoint) for longer-term volume trends and future frontend/dashboard charts.  
 * Frontend enhancements deferred past Milestone 4: offline-first IndexedDB write queue, interactive multi-week progression chart libraries, custom UI themes, and a lightweight Vitest unit-test suite for pure frontend helpers (`formatRelativeDate`, weight/rep parsers, date stepping).  
-* Archived catalog browser & history view: allow listing archived (`is_active = false`) workout days/exercises in-app to reactivate them or inspect retired machine history directly without reactivating first (currently reactivating via `PATCH {"isActive": true}` restores full history seamlessly).  
+* Inspect retired (archived) machine history directly without reactivating first (note: archived catalog browser & 1-tap reactivation for workout days/exercises promoted to Ready Queue).  
 * Testcontainers PostgreSQL integration & concurrency tests: add `@Testcontainers` tests running real PostgreSQL 19 to verify Flyway migrations, SQL queries, and multi-threaded race-condition behavior (concurrent `POST /sessions` against `idx_one_active_session`, concurrent `PATCH /complete` vs. `DELETE /sets/{setId}` / `POST /sets` `SELECT ... FOR UPDATE` row locking, and `startSession` vs. concurrent `PATCH /workout-days/{id}` archival; production row locking shipped in Issue \#33).  
 
 ## **Sprint Workflow Protocol (Git-Native Antigravity Workflow)**
