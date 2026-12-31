@@ -1,5 +1,6 @@
 package com.jarin.workout_tracker.config;
 
+import org.jspecify.annotations.NonNull;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.server.MimeMappings;
 import org.springframework.boot.web.server.WebServerFactoryCustomizer;
@@ -36,23 +37,26 @@ public class SpaWebMvcConfig implements WebMvcConfigurer {
 
     @Override
     public void addResourceHandlers(ResourceHandlerRegistry registry) {
-        String[] assetLocations = new String[staticLocations.length];
-        for (int i = 0; i < staticLocations.length; i++) {
-            String base = staticLocations[i].endsWith("/") ? staticLocations[i] : staticLocations[i] + "/";
-            assetLocations[i] = base + "assets/";
-        }
-
+        // Spring Boot reproducible JARs stamp every entry with 1980-02-01.
+        // Disable Last-Modified so stale browser caches never receive false 304 Not Modified responses after deploys.
         registry.addResourceHandler("/assets/**")
-                .addResourceLocations(assetLocations)
-                .setCacheControl(CacheControl.maxAge(365, TimeUnit.DAYS).cachePublic().immutable());
+                .addResourceLocations(subLocations("assets/"))
+                .setCacheControl(CacheControl.maxAge(365, TimeUnit.DAYS).cachePublic().immutable())
+                .setUseLastModified(false);
+
+        registry.addResourceHandler("/icons/**")
+                .addResourceLocations(subLocations("icons/"))
+                .setCacheControl(CacheControl.maxAge(7, TimeUnit.DAYS).cachePublic())
+                .setUseLastModified(false);
 
         registry.addResourceHandler("/**")
                 .addResourceLocations(staticLocations)
-                .setCacheControl(CacheControl.noCache())
+                .setCacheControl(CacheControl.noStore())
+                .setUseLastModified(false)
                 .resourceChain(false)
                 .addResolver(new PathResourceResolver() {
                     @Override
-                    protected Resource getResource(String resourcePath, Resource location) throws IOException {
+                    protected Resource getResource(@NonNull String resourcePath, @NonNull Resource location) throws IOException {
                         if (resourcePath.isEmpty() || resourcePath.equals("/")) {
                             return resolveIndexHtml(location);
                         }
@@ -66,6 +70,15 @@ public class SpaWebMvcConfig implements WebMvcConfigurer {
                         return resolveIndexHtml(location);
                     }
                 });
+    }
+
+    private String[] subLocations(String subPath) {
+        String[] result = new String[staticLocations.length];
+        for (int i = 0; i < staticLocations.length; i++) {
+            String base = staticLocations[i].endsWith("/") ? staticLocations[i] : staticLocations[i] + "/";
+            result[i] = base + subPath;
+        }
+        return result;
     }
 
     private static Resource resolveIndexHtml(Resource location) throws IOException {

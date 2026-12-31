@@ -47,7 +47,7 @@ class SpaRoutingTest {
     private WorkoutDayService workoutDayService;
 
     @Test
-    void rootForwardsToIndexHtml_andDeepSpaRoutesServeIndexHtmlWithNoCache() throws Exception {
+    void rootForwardsToIndexHtml_andDeepSpaRoutesServeIndexHtmlWithNoStoreAndNoLastModified() throws Exception {
         mockMvc.perform(get("/"))
                 .andExpect(status().isOk())
                 .andExpect(forwardedUrl("index.html"));
@@ -56,8 +56,27 @@ class SpaRoutingTest {
             mockMvc.perform(get(path))
                     .andExpect(status().isOk())
                     .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_HTML))
-                    .andExpect(header().string("Cache-Control", containsString("no-cache")))
+                    .andExpect(header().string("Cache-Control", containsString("no-store")))
+                    .andExpect(header().doesNotExist("Last-Modified"))
                     .andExpect(content().string(containsString("SPA Test Shell")));
+        }
+
+        verifyNoInteractions(workoutDayService);
+    }
+
+    @Test
+    void spaHtmlRoutes_ignoreIfModifiedSinceAndNeverReturn304() throws Exception {
+        for (String ifModifiedSince : List.of(
+                "Fri, 01 Feb 1980 00:00:00 GMT",
+                "Thu, 31 Dec 2026 04:42:58 GMT")) {
+            for (String path : List.of("/index.html", "/history")) {
+                mockMvc.perform(get(path).header("If-Modified-Since", ifModifiedSince))
+                        .andExpect(status().isOk())
+                        .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_HTML))
+                        .andExpect(header().string("Cache-Control", containsString("no-store")))
+                        .andExpect(header().doesNotExist("Last-Modified"))
+                        .andExpect(content().string(containsString("SPA Test Shell")));
+            }
         }
 
         verifyNoInteractions(workoutDayService);
@@ -68,11 +87,19 @@ class SpaRoutingTest {
         mockMvc.perform(get("/assets/app.js"))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", containsString("immutable")))
+                .andExpect(header().doesNotExist("Last-Modified"))
                 .andExpect(content().string(containsString("spa-test-asset")));
+
+        mockMvc.perform(get("/icons/icon-192.png"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", containsString("max-age=604800")))
+                .andExpect(header().doesNotExist("Last-Modified"))
+                .andExpect(content().string(containsString("spa-test-icon")));
 
         mockMvc.perform(get("/manifest.webmanifest"))
                 .andExpect(status().isOk())
-                .andExpect(header().string("Cache-Control", containsString("no-cache")))
+                .andExpect(header().string("Cache-Control", containsString("no-store")))
+                .andExpect(header().doesNotExist("Last-Modified"))
                 .andExpect(content().string(containsString("Workout Tracker")));
 
         verifyNoInteractions(workoutDayService);
@@ -102,6 +129,7 @@ class SpaRoutingTest {
                 "/swagger-ui/does-not-exist",
                 "/v3/api-docs/does-not-exist",
                 "/assets/missing.js",
+                "/icons/missing.png",
                 "/favicon.ico")) {
             mockMvc.perform(get(excludedPath))
                     .andExpect(status().isNotFound())
