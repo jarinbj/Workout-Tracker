@@ -16,6 +16,20 @@ export interface ProblemDetail {
   errors?: Record<string, string>;
 }
 
+export interface UserResponse {
+  id: number;
+  name: string;
+  createdAt: string;
+}
+
+export interface CreateUserRequest {
+  name: string;
+}
+
+export interface UpdateUserRequest {
+  name: string;
+}
+
 export interface WorkoutDayResponse {
   id: number;
   name: string;

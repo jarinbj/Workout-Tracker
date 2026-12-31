@@ -28,6 +28,7 @@ import {
 } from '../components/EditExerciseModal';
 import { EditWorkoutDayModal } from '../components/EditWorkoutDayModal';
 import { ErrorBanner } from '../components/ErrorBanner';
+import { ProfileSwitcher } from '../components/ProfileSwitcher';
 import {
   formatCompactSet,
   formatElapsedSince,
@@ -317,28 +318,35 @@ export function RotationHomePage() {
     <div className="min-h-dvh bg-slate-950 pb-40 text-slate-100">
       {/* Top Header */}
       <header className="sticky top-0 z-20 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-lg items-center justify-between px-4 py-3.5">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400 ring-1 ring-emerald-500/30">
+        <div className="mx-auto flex max-w-lg items-center justify-between gap-2 px-4 py-3.5">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400 ring-1 ring-emerald-500/30">
               <Dumbbell className="h-5 w-5" />
             </div>
-            <div>
-              <h1 className="text-base font-bold tracking-tight text-white">
+            <div className="min-w-0">
+              <h1 className="truncate text-base font-bold tracking-tight text-white">
                 Workout Tracker
               </h1>
-              <p className="text-xs text-slate-400">Rotation &amp; Benchmarks</p>
+              <p className="truncate text-xs text-slate-400">
+                Rotation &amp; Benchmarks
+              </p>
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => void loadHome()}
-            disabled={loading}
-            aria-label="Refresh rotation"
-            className="flex min-h-10 min-w-10 items-center justify-center rounded-xl border border-slate-800 bg-slate-900 text-slate-300 transition hover:bg-slate-800 active:scale-95 disabled:opacity-50"
-          >
-            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-          </button>
+          <div className="flex shrink-0 items-center gap-2">
+            <ProfileSwitcher />
+            <button
+              type="button"
+              onClick={() => void loadHome()}
+              disabled={loading}
+              aria-label="Refresh rotation"
+              className="flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-slate-800 bg-slate-900 text-slate-300 transition hover:bg-slate-800 active:scale-95 disabled:opacity-50"
+            >
+              <RefreshCw
+                className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`}
+              />
+            </button>
+          </div>
         </div>
       </header>
 

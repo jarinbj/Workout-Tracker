@@ -19,6 +19,7 @@ import type {
 } from '../api/types';
 import { BottomNav } from '../components/BottomNav';
 import { ErrorBanner } from '../components/ErrorBanner';
+import { ProfileSwitcher } from '../components/ProfileSwitcher';
 import {
   formatEquipmentLabel,
   formatRelativeDate,
@@ -249,23 +250,26 @@ export function HistoryPage() {
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              if (selectedId !== null) {
-                void loadHistory(selectedId);
-              } else {
-                void loadCatalog();
-              }
-            }}
-            disabled={isRefreshing}
-            aria-label="Refresh history"
-            className="flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-xl border border-slate-800 bg-slate-900 text-slate-300 transition hover:bg-slate-800 active:scale-95 disabled:opacity-50"
-          >
-            <RefreshCw
-              className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`}
-            />
-          </button>
+          <div className="flex shrink-0 items-center gap-2">
+            <ProfileSwitcher />
+            <button
+              type="button"
+              onClick={() => {
+                if (selectedId !== null) {
+                  void loadHistory(selectedId);
+                } else {
+                  void loadCatalog();
+                }
+              }}
+              disabled={isRefreshing}
+              aria-label="Refresh history"
+              className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl border border-slate-800 bg-slate-900 text-slate-300 transition hover:bg-slate-800 active:scale-95 disabled:opacity-50"
+            >
+              <RefreshCw
+                className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`}
+              />
+            </button>
+          </div>
         </div>
       </header>
 
