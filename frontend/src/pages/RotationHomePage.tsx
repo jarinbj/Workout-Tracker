@@ -57,6 +57,7 @@ export function RotationHomePage() {
     ExerciseLastSessionResponse[]
   >([]);
   const [switchingDay, setSwitchingDay] = useState(false);
+  const [dayLoadFailed, setDayLoadFailed] = useState(false);
   const [startingSession, setStartingSession] = useState(false);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const dayPillRefs = useRef<Record<number, HTMLButtonElement | null>>({});
@@ -79,6 +80,7 @@ export function RotationHomePage() {
       const daySeqId = ++daySwitchReqSeqRef.current;
       setLoading(true);
       setSwitchingDay(false);
+      setDayLoadFailed(false);
       if (!options?.preserveError) {
         setError(null);
       }
@@ -106,6 +108,7 @@ export function RotationHomePage() {
           if (daySeqId === daySwitchReqSeqRef.current) {
             setSelectedDay(null);
             setDisplayedExercises([]);
+            setDayLoadFailed(false);
           }
           setEmptyCatalog(true);
           return;
@@ -124,14 +127,35 @@ export function RotationHomePage() {
 
         if (targetDay && targetDay.id !== rotation.workoutDay.id) {
           setSelectedDay(targetDay);
-          const dayLast = await api.getWorkoutDayLastSession(targetDay.id);
-          if (daySeqId !== daySwitchReqSeqRef.current) {
-            return;
+          setDisplayedExercises([]);
+          setDayLoadFailed(false);
+          setSwitchingDay(true);
+          try {
+            const dayLast = await api.getWorkoutDayLastSession(targetDay.id);
+            if (daySeqId !== daySwitchReqSeqRef.current) {
+              return;
+            }
+            setDisplayedExercises(dayLast.exercises);
+          } catch (err: unknown) {
+            if (daySeqId !== daySwitchReqSeqRef.current) {
+              return;
+            }
+            setDisplayedExercises([]);
+            setDayLoadFailed(true);
+            setError(
+              err instanceof Error
+                ? err
+                : new Error('Failed to load workout day.'),
+            );
+          } finally {
+            if (daySeqId === daySwitchReqSeqRef.current) {
+              setSwitchingDay(false);
+            }
           }
-          setDisplayedExercises(dayLast.exercises);
         } else {
           setSelectedDay(rotation.workoutDay);
           setDisplayedExercises(rotation.exercises);
+          setDayLoadFailed(false);
         }
       } catch (err: unknown) {
         if (homeReqId !== homeReqSeqRef.current) {
@@ -175,12 +199,13 @@ export function RotationHomePage() {
   }, [selectedDay]);
 
   async function handleSelectDay(day: WorkoutDayResponse) {
-    if (selectedDay?.id === day.id) {
+    if (selectedDay?.id === day.id && !dayLoadFailed) {
       return;
     }
 
     const reqId = ++daySwitchReqSeqRef.current;
     setSelectedDay(day);
+    setDayLoadFailed(false);
     setError(null);
 
     // Use cached rotation data when switching back to the recommended/active day
@@ -190,6 +215,7 @@ export function RotationHomePage() {
       return;
     }
 
+    setDisplayedExercises([]);
     setSwitchingDay(true);
     try {
       const lastSession = await api.getWorkoutDayLastSession(day.id);
@@ -201,6 +227,8 @@ export function RotationHomePage() {
       if (reqId !== daySwitchReqSeqRef.current) {
         return;
       }
+      setDisplayedExercises([]);
+      setDayLoadFailed(true);
       setError(
         err instanceof Error ? err : new Error('Failed to load workout day.'),
       );
@@ -364,7 +392,13 @@ export function RotationHomePage() {
       <main className="mx-auto max-w-lg space-y-4 px-4 pt-4">
         <ErrorBanner
           error={error}
-          onRetry={() => void loadHome()}
+          onRetry={() => {
+            if (dayLoadFailed && selectedDay) {
+              void handleSelectDay(selectedDay);
+            } else {
+              void loadHome();
+            }
+          }}
           onDismiss={() => setError(null)}
         />
 
@@ -536,12 +570,14 @@ export function RotationHomePage() {
                     </h2>
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">
-                    <span className="text-xs font-medium text-slate-400">
-                      {displayedExercises.length}{' '}
-                      {displayedExercises.length === 1
-                        ? 'exercise'
-                        : 'exercises'}
-                    </span>
+                    {!switchingDay && !dayLoadFailed && (
+                      <span className="text-xs font-medium text-slate-400">
+                        {displayedExercises.length}{' '}
+                        {displayedExercises.length === 1
+                          ? 'exercise'
+                          : 'exercises'}
+                      </span>
+                    )}
                     <button
                       type="button"
                       onClick={() => setEditDayOpen(true)}
@@ -567,6 +603,24 @@ export function RotationHomePage() {
                   <div className="space-y-3">
                     <div className="h-24 animate-pulse rounded-2xl bg-slate-900" />
                     <div className="h-24 animate-pulse rounded-2xl bg-slate-900" />
+                  </div>
+                ) : dayLoadFailed ? (
+                  <div className="rounded-2xl border border-rose-500/30 bg-slate-900/60 p-5 text-center text-sm text-slate-300">
+                    <p className="font-semibold text-white">
+                      Could not load exercises for {selectedDay.name}
+                    </p>
+                    <p className="mt-1 text-xs text-slate-400">
+                      Tap Retry or select the day pill again to reload its
+                      benchmarks.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => void handleSelectDay(selectedDay)}
+                      className="mt-3 inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-emerald-500/15 px-4 text-xs font-bold text-emerald-300 ring-1 ring-emerald-500/30 transition hover:bg-emerald-500/25 active:scale-95"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      Retry {selectedDay.name}
+                    </button>
                   </div>
                 ) : displayedExercises.length === 0 ? (
                   <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5 text-center text-sm text-slate-400">

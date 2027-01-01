@@ -62,7 +62,9 @@ export function ActiveSessionPage() {
   const [extraExercises, setExtraExercises] = useState<LoggerExercise[]>([]);
   const [prMetadata, setPrMetadata] = useState<Record<number, PrBadgeMeta>>({});
 
-  const [deletingSetId, setDeletingSetId] = useState<number | null>(null);
+  const [deletingSetIds, setDeletingSetIds] = useState<Set<number>>(
+    () => new Set(),
+  );
   const [restTriggerCount, setRestTriggerCount] = useState(0);
   const [autoRestTimer, setAutoRestTimer] = useState(true);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -97,6 +99,7 @@ export function ActiveSessionPage() {
   const loadedSessionIdRef = useRef<number | null>(null);
   const extraExercisesRef = useRef<LoggerExercise[]>([]);
   const prMetadataRef = useRef<Record<number, PrBadgeMeta>>({});
+  const deletingSetIdsRef = useRef<Set<number>>(new Set());
 
   useEffect(() => {
     extraExercisesRef.current = extraExercises;
@@ -143,10 +146,12 @@ export function ActiveSessionPage() {
       loadedSessionIdRef.current = validSessionId ? sessionId : null;
       extraExercisesRef.current = [];
       prMetadataRef.current = {};
+      deletingSetIdsRef.current = new Set();
       setSession(null);
       setTemplateExercises([]);
       setExtraExercises([]);
       setPrMetadata({});
+      setDeletingSetIds(new Set());
       setExerciseDayOverrides({});
       setArchivedExerciseIds(new Set());
       setRestTriggerCount(0);
@@ -654,30 +659,40 @@ export function ActiveSessionPage() {
   }
 
   async function handleDeleteSet(setId: number) {
-    if (!session) {
+    if (!session || deletingSetIdsRef.current.has(setId)) {
       return;
     }
-    setDeletingSetId(setId);
+    const targetSessionId = session.id;
+    const activeDeleteSet = deletingSetIdsRef.current;
+    activeDeleteSet.add(setId);
+    setDeletingSetIds((prev) => {
+      const next = new Set(prev);
+      next.add(setId);
+      return next;
+    });
     setError(null);
 
     try {
-      await api.deleteSet(session.id, setId);
+      await api.deleteSet(targetSessionId, setId);
+      if (loadedSessionIdRef.current !== targetSessionId) {
+        return;
+      }
       setSession((prev) =>
         prev
           ? { ...prev, sets: prev.sets.filter((s) => s.id !== setId) }
           : prev,
       );
-      if (
-        loadedSessionIdRef.current === session.id &&
-        setId in prMetadataRef.current
-      ) {
+      if (setId in prMetadataRef.current) {
         const nextPr = { ...prMetadataRef.current };
         delete nextPr[setId];
         prMetadataRef.current = nextPr;
         setPrMetadata(nextPr);
-        savePrMetadata(session.id, nextPr);
+        savePrMetadata(targetSessionId, nextPr);
       }
     } catch (err: unknown) {
+      if (loadedSessionIdRef.current !== targetSessionId) {
+        return;
+      }
       if (err instanceof ApiError && (err.status === 409 || err.status === 404)) {
         setError(err);
         await loadSession({ preserveError: true });
@@ -687,7 +702,18 @@ export function ActiveSessionPage() {
         );
       }
     } finally {
-      setDeletingSetId(null);
+      activeDeleteSet.delete(setId);
+      if (deletingSetIdsRef.current !== activeDeleteSet) {
+        return;
+      }
+      setDeletingSetIds((prev) => {
+        if (!prev.has(setId)) {
+          return prev;
+        }
+        const next = new Set(prev);
+        next.delete(setId);
+        return next;
+      });
     }
   }
 
@@ -917,7 +943,7 @@ export function ActiveSessionPage() {
                     }
                     prMetadata={prMetadata}
                     readOnly={!isInProgress}
-                    deletingSetId={deletingSetId}
+                    deletingSetIds={deletingSetIds}
                     onLogSet={(payload) => handleLogSet(exercise, payload)}
                     onDeleteSet={handleDeleteSet}
                     onEdit={(opts) => handleOpenEditExercise(exercise, opts)}

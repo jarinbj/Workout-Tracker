@@ -3,6 +3,7 @@ import { Loader2, Plus, X } from 'lucide-react';
 import { ApiError, api } from '../api/client';
 import type { WorkoutDayResponse } from '../api/types';
 import { useEscapeKey } from '../utils/useEscapeKey';
+import { MAX_INT32, validatePositiveInt32 } from '../utils/validation';
 import { ErrorBanner } from './ErrorBanner';
 
 interface AddWorkoutDayModalProps {
@@ -24,13 +25,40 @@ export function AddWorkoutDayModal({
   const [apiError, setApiError] = useState<ApiError | Error | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const formRef = useRef<HTMLFormElement | null>(null);
+  const orderEditedRef = useRef(false);
 
   useEffect(() => {
-    if (open) {
-      setRotationOrder(String(Math.max(1, suggestedOrder)));
-      setApiError(null);
-      setFieldErrors({});
+    if (!open) {
+      orderEditedRef.current = false;
+      return;
     }
+
+    setApiError(null);
+    setFieldErrors({});
+    if (!orderEditedRef.current) {
+      setRotationOrder(String(Math.max(1, suggestedOrder)));
+    }
+
+    let cancelled = false;
+    void api
+      .getWorkoutDays({ includeArchived: true })
+      .then((allDays) => {
+        if (cancelled || orderEditedRef.current) {
+          return;
+        }
+        const maxOrder =
+          allDays.length === 0
+            ? 0
+            : Math.max(...allDays.map((d) => d.rotationOrder));
+        setRotationOrder(String(maxOrder + 1));
+      })
+      .catch(() => {
+        // Non-blocking: keep active-day fallback suggestion
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [open, suggestedOrder]);
 
   useEffect(() => {
@@ -62,7 +90,7 @@ export function AddWorkoutDayModal({
     }
 
     const trimmedName = name.trim();
-    const parsedOrder = Number(rotationOrder);
+    const orderResult = validatePositiveInt32(rotationOrder, 'Rotation order');
     const localErrors: Record<string, string> = {};
 
     if (!trimmedName) {
@@ -71,15 +99,11 @@ export function AddWorkoutDayModal({
       localErrors.name = 'Name must be 100 characters or fewer.';
     }
 
-    if (
-      rotationOrder.trim() === '' ||
-      !Number.isInteger(parsedOrder) ||
-      parsedOrder <= 0
-    ) {
-      localErrors.rotationOrder = 'Rotation order must be a positive whole number.';
+    if ('error' in orderResult) {
+      localErrors.rotationOrder = orderResult.error;
     }
 
-    if (Object.keys(localErrors).length > 0) {
+    if (Object.keys(localErrors).length > 0 || 'error' in orderResult) {
       setFieldErrors(localErrors);
       setApiError(null);
       return;
@@ -92,7 +116,7 @@ export function AddWorkoutDayModal({
     try {
       const created = await api.createWorkoutDay({
         name: trimmedName,
-        rotationOrder: parsedOrder,
+        rotationOrder: orderResult.value,
       });
       setName('');
       onCreated(created);
@@ -195,10 +219,12 @@ export function AddWorkoutDayModal({
               type="number"
               inputMode="numeric"
               min={1}
+              max={MAX_INT32}
               step={1}
               placeholder="1"
               value={rotationOrder}
               onChange={(e) => {
+                orderEditedRef.current = true;
                 setRotationOrder(e.target.value);
                 if (fieldErrors.rotationOrder) {
                   setFieldErrors((prev) => {

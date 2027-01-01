@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Check,
   Loader2,
@@ -23,6 +23,7 @@ import {
   formatWeight,
 } from '../utils/format';
 import type { PrBadgeMeta } from '../utils/prStorage';
+import { parseWholeNumber } from '../utils/validation';
 
 export interface LoggerExercise {
   id: number;
@@ -43,7 +44,7 @@ interface ExerciseLoggerCardProps {
   loggedSets: SessionSetDetailResponse[];
   prMetadata: Record<number, PrBadgeMeta>;
   readOnly: boolean;
-  deletingSetId: number | null;
+  deletingSetIds: ReadonlySet<number>;
   onLogSet: (payload: LogSetRequest) => Promise<boolean>;
   onDeleteSet: (setId: number) => Promise<void>;
   onEdit?: (options?: { focusNotes?: boolean }) => void;
@@ -54,21 +55,8 @@ const MAX_WEIGHT_LBS = 9999.99;
 const MAX_REPS = 10_000;
 const MAX_DURATION_SECONDS = 86_400;
 const MAX_DURATION_MINUTES = 1_440;
-const WHOLE_NUMBER_RE = /^\d+$/;
 const PLAIN_DECIMAL_RE = /^(?:\d+(?:\.\d*)?|\.\d+)$/;
 const WEIGHT_DECIMAL_RE = /^(?:\d+(?:\.\d{1,2})?|\.\d{1,2})$/;
-
-function parseWholeNumber(raw: string): number | null {
-  const trimmed = raw.trim();
-  if (!WHOLE_NUMBER_RE.test(trimmed)) {
-    return null;
-  }
-  const parsed = Number(trimmed);
-  if (!Number.isSafeInteger(parsed)) {
-    return null;
-  }
-  return parsed;
-}
 
 function parseWeightInput(
   raw: string,
@@ -164,7 +152,7 @@ export function ExerciseLoggerCard({
   loggedSets,
   prMetadata,
   readOnly,
-  deletingSetId,
+  deletingSetIds,
   onLogSet,
   onDeleteSet,
   onEdit,
@@ -184,6 +172,14 @@ export function ExerciseLoggerCard({
   const [hasEdited, setHasEdited] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const prevEquipmentTypeRef = useRef<EquipmentType>(exercise.equipmentType);
+  const editVersionRef = useRef(0);
+
+  function markEdited() {
+    editVersionRef.current += 1;
+    setHasEdited(true);
+    setValidationError(null);
+  }
 
   // Sync pre-filled inputs and mode from latest logged set or hydrated last-session benchmark
   // as long as the user hasn't typed custom edits or toggled mode manually yet
@@ -196,6 +192,21 @@ export function ExerciseLoggerCard({
   }, [exercise.equipmentType]);
 
   useEffect(() => {
+    const prevType = prevEquipmentTypeRef.current;
+    prevEquipmentTypeRef.current = exercise.equipmentType;
+    const switchedFromCardio =
+      prevType === 'CARDIO' && exercise.equipmentType !== 'CARDIO';
+
+    if (switchedFromCardio) {
+      setLogMode(
+        inferLogMode(
+          exercise.equipmentType,
+          loggedSets,
+          exercise.lastSessionSets,
+        ),
+      );
+    }
+
     if (hasEdited) {
       return;
     }
@@ -230,28 +241,29 @@ export function ExerciseLoggerCard({
       return;
     }
     setLogMode(nextMode);
-    setHasEdited(true);
-    setValidationError(null);
+    markEdited();
   }
 
   function adjustWeight(delta: number) {
-    setHasEdited(true);
-    setValidationError(null);
-    const current = weight.trim() === '' ? 0 : Number(weight);
-    const safeCurrent = Number.isFinite(current) ? current : 0;
-    const next = Math.min(
-      MAX_WEIGHT_LBS,
-      Math.max(0, Math.round((safeCurrent + delta) * 100) / 100),
-    );
-    setWeight(formatWeight(next));
+    markEdited();
+    setWeight((prev) => {
+      const current = prev.trim() === '' ? 0 : Number(prev);
+      const safeCurrent = Number.isFinite(current) ? current : 0;
+      const next = Math.min(
+        MAX_WEIGHT_LBS,
+        Math.max(0, Math.round((safeCurrent + delta) * 100) / 100),
+      );
+      return formatWeight(next);
+    });
   }
 
   function adjustReps(delta: number) {
-    setHasEdited(true);
-    setValidationError(null);
-    const current = parseWholeNumber(reps) ?? 0;
-    const next = Math.min(MAX_REPS, Math.max(1, current + delta));
-    setReps(String(next));
+    markEdited();
+    setReps((prev) => {
+      const current = parseWholeNumber(prev) ?? 0;
+      const next = Math.min(MAX_REPS, Math.max(1, current + delta));
+      return String(next);
+    });
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -349,10 +361,11 @@ export function ExerciseLoggerCard({
       };
     }
 
+    const submitVersion = editVersionRef.current;
     setSubmitting(true);
     try {
       const ok = await onLogSet(payload);
-      if (ok) {
+      if (ok && editVersionRef.current === submitVersion) {
         // Allow next set to stay prefilled cleanly from the just-logged set
         setHasEdited(false);
       }
@@ -484,7 +497,7 @@ export function ExerciseLoggerCard({
         <div className="mt-3 space-y-1.5">
           {loggedSets.map((set) => {
             const pr = prMetadata[set.id];
-            const isDeleting = deletingSetId === set.id;
+            const isDeleting = deletingSetIds.has(set.id);
             return (
               <div
                 key={set.id}
@@ -606,8 +619,7 @@ export function ExerciseLoggerCard({
                   placeholder="20"
                   value={minutes}
                   onChange={(e) => {
-                    setHasEdited(true);
-                    setValidationError(null);
+                    markEdited();
                     setMinutes(e.target.value);
                   }}
                   className="min-h-12 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 text-center font-mono text-lg font-bold text-white placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none"
@@ -626,8 +638,7 @@ export function ExerciseLoggerCard({
                   placeholder="00"
                   value={seconds}
                   onChange={(e) => {
-                    setHasEdited(true);
-                    setValidationError(null);
+                    markEdited();
                     setSeconds(e.target.value);
                   }}
                   className="min-h-12 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 text-center font-mono text-lg font-bold text-white placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none"
@@ -650,8 +661,7 @@ export function ExerciseLoggerCard({
                   aria-label="Minutes"
                   value={minutes}
                   onChange={(e) => {
-                    setHasEdited(true);
-                    setValidationError(null);
+                    markEdited();
                     setMinutes(e.target.value);
                   }}
                   className="min-h-12 w-full rounded-xl border border-slate-700 bg-slate-950 px-2 text-center font-mono text-lg font-bold text-white placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none"
@@ -671,8 +681,7 @@ export function ExerciseLoggerCard({
                   aria-label="Seconds"
                   value={seconds}
                   onChange={(e) => {
-                    setHasEdited(true);
-                    setValidationError(null);
+                    markEdited();
                     setSeconds(e.target.value);
                   }}
                   className="min-h-12 w-full rounded-xl border border-slate-700 bg-slate-950 px-2 text-center font-mono text-lg font-bold text-white placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none"
@@ -700,8 +709,7 @@ export function ExerciseLoggerCard({
                   }
                   value={weight}
                   onChange={(e) => {
-                    setHasEdited(true);
-                    setValidationError(null);
+                    markEdited();
                     setWeight(e.target.value);
                   }}
                   className="min-h-12 w-full rounded-xl border border-slate-700 bg-slate-950 px-2 text-center font-mono text-lg font-bold text-white placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none"
@@ -732,8 +740,7 @@ export function ExerciseLoggerCard({
                     placeholder="10"
                     value={reps}
                     onChange={(e) => {
-                      setHasEdited(true);
-                      setValidationError(null);
+                      markEdited();
                       setReps(e.target.value);
                     }}
                     className="min-h-12 min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-950 px-2 text-center font-mono text-lg font-bold text-white placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none"
@@ -761,8 +768,7 @@ export function ExerciseLoggerCard({
                   placeholder="BW"
                   value={weight}
                   onChange={(e) => {
-                    setHasEdited(true);
-                    setValidationError(null);
+                    markEdited();
                     setWeight(e.target.value);
                   }}
                   className="min-h-12 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 text-center font-mono text-lg font-bold text-white placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none"
@@ -793,8 +799,7 @@ export function ExerciseLoggerCard({
                     placeholder="0"
                     value={weight}
                     onChange={(e) => {
-                      setHasEdited(true);
-                      setValidationError(null);
+                      markEdited();
                       setWeight(e.target.value);
                     }}
                     className="min-h-12 min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-950 px-1.5 text-center font-mono text-lg font-bold text-white placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none"
@@ -832,8 +837,7 @@ export function ExerciseLoggerCard({
                     placeholder="10"
                     value={reps}
                     onChange={(e) => {
-                      setHasEdited(true);
-                      setValidationError(null);
+                      markEdited();
                       setReps(e.target.value);
                     }}
                     className="min-h-12 min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-950 px-1.5 text-center font-mono text-lg font-bold text-white placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none"
