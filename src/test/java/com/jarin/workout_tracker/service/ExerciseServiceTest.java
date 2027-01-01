@@ -6,6 +6,7 @@ import com.jarin.workout_tracker.domain.Exercise;
 import com.jarin.workout_tracker.domain.ExerciseCatalogItem;
 import com.jarin.workout_tracker.domain.ExerciseHistory;
 import com.jarin.workout_tracker.domain.ExerciseHistoryEntry;
+import com.jarin.workout_tracker.domain.WorkoutDay;
 import com.jarin.workout_tracker.exception.DuplicateResourceException;
 import com.jarin.workout_tracker.exception.InvalidRequestException;
 import com.jarin.workout_tracker.exception.ResourceConflictException;
@@ -51,7 +52,7 @@ class ExerciseServiceTest {
 
     @Test
     void validCreation() {
-        when(workoutDayRepository.existsActiveById(USER_ID, 1L)).thenReturn(true);
+        when(workoutDayRepository.findByIdForShare(USER_ID, 1L)).thenReturn(Optional.of(activeDay(1L)));
         Exercise expected = new Exercise(10L, 1L, "test", "testing", EquipmentType.BARBELL, "NOTES", true);
 
         when(exerciseRepository.createExercise(USER_ID, 1L, "test", "testing", EquipmentType.BARBELL, "NOTES"))
@@ -60,13 +61,13 @@ class ExerciseServiceTest {
         Exercise actual = exerciseService.createExercise(USER_ID, 1L, "    test    ", " testing ", EquipmentType.BARBELL, "NOTES           ");
 
         assertEquals(expected, actual);
-        verify(workoutDayRepository).existsActiveById(USER_ID, 1L);
+        verify(workoutDayRepository).findByIdForShare(USER_ID, 1L);
         verify(exerciseRepository).createExercise(USER_ID, 1L, "test", "testing", EquipmentType.BARBELL, "NOTES");
     }
 
     @Test
     void createExercise_blankDefaultNotes_normalizesToNull() {
-        when(workoutDayRepository.existsActiveById(USER_ID, 1L)).thenReturn(true);
+        when(workoutDayRepository.findByIdForShare(USER_ID, 1L)).thenReturn(Optional.of(activeDay(1L)));
         Exercise expected = new Exercise(11L, 1L, "Bench Press", "Chest", EquipmentType.BARBELL, null, true);
 
         when(exerciseRepository.createExercise(USER_ID, 1L, "Bench Press", "Chest", EquipmentType.BARBELL, null))
@@ -76,12 +77,13 @@ class ExerciseServiceTest {
 
         assertEquals(expected, actual);
         assertNull(actual.defaultNotes());
+        verify(workoutDayRepository).findByIdForShare(USER_ID, 1L);
         verify(exerciseRepository).createExercise(USER_ID, 1L, "Bench Press", "Chest", EquipmentType.BARBELL, null);
     }
 
     @Test
-    void missingInactiveOrOtherUsersWorkoutDay() {
-        when(workoutDayRepository.existsActiveById(OTHER_USER_ID, 1L)).thenReturn(false);
+    void missingOrOtherUsersWorkoutDay() {
+        when(workoutDayRepository.findByIdForShare(OTHER_USER_ID, 1L)).thenReturn(Optional.empty());
 
         ResourceNotFoundException ex = assertThrows(
                 ResourceNotFoundException.class,
@@ -89,7 +91,21 @@ class ExerciseServiceTest {
         );
 
         assertEquals("Workout day not found for id: 1", ex.getMessage());
-        verify(workoutDayRepository).existsActiveById(OTHER_USER_ID, 1L);
+        verify(workoutDayRepository).findByIdForShare(OTHER_USER_ID, 1L);
+        verifyNoInteractions(exerciseRepository);
+    }
+
+    @Test
+    void createExercise_inactiveWorkoutDay_throwsNotFound() {
+        when(workoutDayRepository.findByIdForShare(USER_ID, 5L)).thenReturn(Optional.of(archivedDay(5L)));
+
+        ResourceNotFoundException ex = assertThrows(
+                ResourceNotFoundException.class,
+                () -> exerciseService.createExercise(USER_ID, 5L, "Plank", "Core", EquipmentType.BODYWEIGHT, null)
+        );
+
+        assertEquals("Workout day not found for id: 5", ex.getMessage());
+        verify(workoutDayRepository).findByIdForShare(USER_ID, 5L);
         verifyNoInteractions(exerciseRepository);
     }
 
@@ -109,7 +125,7 @@ class ExerciseServiceTest {
 
     @Test
     void duplicateExercise() {
-        when(workoutDayRepository.existsActiveById(USER_ID, 1L)).thenReturn(true);
+        when(workoutDayRepository.findByIdForShare(USER_ID, 1L)).thenReturn(Optional.of(activeDay(1L)));
 
         when(exerciseRepository.createExercise(USER_ID, 1L, "test", "testing", EquipmentType.BARBELL, "NOTES"))
                 .thenThrow(new DuplicateKeyException("duplicate"));
@@ -117,7 +133,7 @@ class ExerciseServiceTest {
         assertThrows(DuplicateResourceException.class,
                 () -> exerciseService.createExercise(USER_ID, 1L, "    test    ", " testing ", EquipmentType.BARBELL, "NOTES           "));
 
-        verify(workoutDayRepository).existsActiveById(USER_ID, 1L);
+        verify(workoutDayRepository).findByIdForShare(USER_ID, 1L);
         verify(exerciseRepository).createExercise(USER_ID, 1L, "test", "testing", EquipmentType.BARBELL, "NOTES");
     }
 
@@ -197,7 +213,7 @@ class ExerciseServiceTest {
                 new BigDecimal("25.00"),
                 BigDecimal.ZERO,
                 null,
-                BigDecimal.ZERO,
+                null,
                 75,
                 135L,
                 15
@@ -210,7 +226,7 @@ class ExerciseServiceTest {
                 null,
                 BigDecimal.ZERO,
                 null,
-                BigDecimal.ZERO,
+                null,
                 null,
                 null,
                 null
@@ -234,12 +250,14 @@ class ExerciseServiceTest {
         ExerciseHistoryEntry second = result.history().get(1);
         assertEquals(new BigDecimal("25.00"), second.topWeightLbs());
         assertEquals(BigDecimal.ZERO, second.totalVolumeLbs());
+        assertNull(second.volumeDeltaLbs());
         assertEquals(75, second.topDurationSeconds());
         assertEquals(135L, second.totalDurationSeconds());
         assertEquals(15, second.topDurationDeltaSeconds());
         assertEquals("Chest & Triceps", second.workoutDayName());
 
         ExerciseHistoryEntry third = result.history().get(2);
+        assertNull(third.volumeDeltaLbs());
         assertNull(third.topDurationSeconds());
         assertNull(third.totalDurationSeconds());
         assertNull(third.topDurationDeltaSeconds());
@@ -368,6 +386,15 @@ class ExerciseServiceTest {
     }
 
     @Test
+    void updateExercise_nonPositiveWorkoutDayId_throwsInvalidRequestBeforeLocking() {
+        UpdateExerciseRequest invalidDay = new UpdateExerciseRequest(0L, null, null, null, null, null);
+
+        assertThrows(InvalidRequestException.class, () -> exerciseService.updateExercise(USER_ID, 1L, invalidDay));
+
+        verifyNoInteractions(exerciseRepository, workoutDayRepository);
+    }
+
+    @Test
     void updateExercise_missingOrOtherUsersExercise_throwsNotFound() {
         when(exerciseRepository.findByIdForUpdate(OTHER_USER_ID, 1L)).thenReturn(Optional.empty());
 
@@ -383,10 +410,10 @@ class ExerciseServiceTest {
     }
 
     @Test
-    void updateExercise_moveToMissingInactiveOrOtherUsersWorkoutDay_throwsNotFound() {
+    void updateExercise_moveToMissingOrOtherUsersWorkoutDay_throwsNotFound() {
         Exercise existing = new Exercise(1L, 1L, "Chest Press", "Chest", EquipmentType.MACHINE, "Seat 4", true);
         when(exerciseRepository.findByIdForUpdate(USER_ID, 1L)).thenReturn(Optional.of(existing));
-        when(workoutDayRepository.existsActiveById(USER_ID, 99L)).thenReturn(false);
+        when(workoutDayRepository.findByIdForShare(USER_ID, 99L)).thenReturn(Optional.empty());
 
         assertThrows(ResourceNotFoundException.class, () -> exerciseService.updateExercise(
                 USER_ID,
@@ -394,7 +421,68 @@ class ExerciseServiceTest {
                 new UpdateExerciseRequest(99L, null, null, null, null, null)
         ));
 
-        verify(workoutDayRepository).existsActiveById(USER_ID, 99L);
+        verify(workoutDayRepository).findByIdForShare(USER_ID, 99L);
+        verify(exerciseRepository, never()).updateExercise(any(), any(), any(), any(), any(), any(), any(), anyBoolean());
+    }
+
+    @Test
+    void updateExercise_moveToArchivedWorkoutDay_throwsNotFound() {
+        Exercise existing = new Exercise(1L, 1L, "Chest Press", "Chest", EquipmentType.MACHINE, "Seat 4", true);
+        when(exerciseRepository.findByIdForUpdate(USER_ID, 1L)).thenReturn(Optional.of(existing));
+        when(workoutDayRepository.findByIdForShare(USER_ID, 5L)).thenReturn(Optional.of(archivedDay(5L)));
+
+        assertThrows(ResourceNotFoundException.class, () -> exerciseService.updateExercise(
+                USER_ID,
+                1L,
+                new UpdateExerciseRequest(5L, null, null, null, null, null)
+        ));
+
+        verify(workoutDayRepository).findByIdForShare(USER_ID, 5L);
+        verify(exerciseRepository, never()).updateExercise(any(), any(), any(), any(), any(), any(), any(), anyBoolean());
+    }
+
+    @Test
+    void updateExercise_unchangedWorkoutDayIdUnderArchivedParentDay_allowsNotesEditAndArchiving() {
+        Exercise existing = new Exercise(1L, 5L, "Stair Climber", "Cardio", EquipmentType.CARDIO, "Level 5", true);
+        Exercise updatedNotes = new Exercise(1L, 5L, "Stair Climber", "Cardio", EquipmentType.CARDIO, "Level 7", true);
+        Exercise archived = new Exercise(1L, 5L, "Stair Climber", "Cardio", EquipmentType.CARDIO, "Level 5", false);
+
+        when(exerciseRepository.findByIdForUpdate(USER_ID, 1L)).thenReturn(Optional.of(existing));
+        when(exerciseRepository.updateExercise(USER_ID, 1L, 5L, "Stair Climber", "Cardio", EquipmentType.CARDIO, "Level 7", true))
+                .thenReturn(updatedNotes);
+        when(exerciseRepository.updateExercise(USER_ID, 1L, 5L, "Stair Climber", "Cardio", EquipmentType.CARDIO, "Level 5", false))
+                .thenReturn(archived);
+
+        Exercise notesResult = exerciseService.updateExercise(
+                USER_ID,
+                1L,
+                new UpdateExerciseRequest(5L, null, null, null, "  Level 7  ", null)
+        );
+        Exercise archiveResult = exerciseService.updateExercise(
+                USER_ID,
+                1L,
+                new UpdateExerciseRequest(5L, null, null, null, null, false)
+        );
+
+        assertEquals(updatedNotes, notesResult);
+        assertEquals(archived, archiveResult);
+        verifyNoInteractions(workoutDayRepository);
+    }
+
+    @Test
+    void updateExercise_unchangedWorkoutDayIdReactivateUnderArchivedParentDay_throwsResourceConflict() {
+        Exercise archived = new Exercise(1L, 5L, "Stair Climber", "Cardio", EquipmentType.CARDIO, null, false);
+
+        when(exerciseRepository.findByIdForUpdate(USER_ID, 1L)).thenReturn(Optional.of(archived));
+        when(workoutDayRepository.findByIdForShare(USER_ID, 5L)).thenReturn(Optional.of(archivedDay(5L)));
+
+        assertThrows(ResourceConflictException.class, () -> exerciseService.updateExercise(
+                USER_ID,
+                1L,
+                new UpdateExerciseRequest(5L, null, null, null, null, true)
+        ));
+
+        verify(workoutDayRepository).findByIdForShare(USER_ID, 5L);
         verify(exerciseRepository, never()).updateExercise(any(), any(), any(), any(), any(), any(), any(), anyBoolean());
     }
 
@@ -418,12 +506,12 @@ class ExerciseServiceTest {
     }
 
     @Test
-    void updateExercise_reactivateWhenParentDayActive_succeeds() {
+    void updateExercise_reactivateWhenParentDayActive_locksParentDayAndSucceeds() {
         Exercise archived = new Exercise(1L, 1L, "Chest Press", "Chest", EquipmentType.MACHINE, "Seat 4", false);
         Exercise reactivated = new Exercise(1L, 1L, "Chest Press", "Chest", EquipmentType.MACHINE, "Seat 4", true);
 
         when(exerciseRepository.findByIdForUpdate(USER_ID, 1L)).thenReturn(Optional.of(archived));
-        when(workoutDayRepository.existsActiveById(USER_ID, 1L)).thenReturn(true);
+        when(workoutDayRepository.findByIdForShare(USER_ID, 1L)).thenReturn(Optional.of(activeDay(1L)));
         when(exerciseRepository.updateExercise(USER_ID, 1L, 1L, "Chest Press", "Chest", EquipmentType.MACHINE, "Seat 4", true))
                 .thenReturn(reactivated);
 
@@ -434,7 +522,7 @@ class ExerciseServiceTest {
         );
 
         assertEquals(reactivated, actual);
-        verify(workoutDayRepository).existsActiveById(USER_ID, 1L);
+        verify(workoutDayRepository).findByIdForShare(USER_ID, 1L);
     }
 
     @Test
@@ -442,7 +530,7 @@ class ExerciseServiceTest {
         Exercise archived = new Exercise(1L, 5L, "Stair Climber", "Cardio", EquipmentType.CARDIO, null, false);
 
         when(exerciseRepository.findByIdForUpdate(USER_ID, 1L)).thenReturn(Optional.of(archived));
-        when(workoutDayRepository.existsActiveById(USER_ID, 5L)).thenReturn(false);
+        when(workoutDayRepository.findByIdForShare(USER_ID, 5L)).thenReturn(Optional.of(archivedDay(5L)));
 
         assertThrows(ResourceConflictException.class, () -> exerciseService.updateExercise(
                 USER_ID,
@@ -450,17 +538,17 @@ class ExerciseServiceTest {
                 new UpdateExerciseRequest(null, null, null, null, null, true)
         ));
 
-        verify(workoutDayRepository).existsActiveById(USER_ID, 5L);
+        verify(workoutDayRepository).findByIdForShare(USER_ID, 5L);
         verify(exerciseRepository, never()).updateExercise(any(), any(), any(), any(), any(), any(), any(), anyBoolean());
     }
 
     @Test
-    void updateExercise_moveFromArchivedDayAndReactivateInOnePatch_succeeds() {
+    void updateExercise_moveFromArchivedDayAndReactivateInOnePatch_locksTargetDayAndSucceeds() {
         Exercise archived = new Exercise(1L, 5L, "Stair Climber", "Cardio", EquipmentType.CARDIO, null, false);
         Exercise movedAndActive = new Exercise(1L, 2L, "Stair Climber", "Cardio", EquipmentType.CARDIO, null, true);
 
         when(exerciseRepository.findByIdForUpdate(USER_ID, 1L)).thenReturn(Optional.of(archived));
-        when(workoutDayRepository.existsActiveById(USER_ID, 2L)).thenReturn(true);
+        when(workoutDayRepository.findByIdForShare(USER_ID, 2L)).thenReturn(Optional.of(activeDay(2L)));
         when(exerciseRepository.updateExercise(USER_ID, 1L, 2L, "Stair Climber", "Cardio", EquipmentType.CARDIO, null, true))
                 .thenReturn(movedAndActive);
 
@@ -471,7 +559,7 @@ class ExerciseServiceTest {
         );
 
         assertEquals(movedAndActive, actual);
-        verify(workoutDayRepository).existsActiveById(USER_ID, 2L);
+        verify(workoutDayRepository).findByIdForShare(USER_ID, 2L);
     }
 
     @Test
@@ -487,5 +575,13 @@ class ExerciseServiceTest {
                 1L,
                 new UpdateExerciseRequest(null, "Incline Press", null, null, null, null)
         ));
+    }
+
+    private WorkoutDay activeDay(Long id) {
+        return new WorkoutDay(id, "Day " + id, id.intValue(), true);
+    }
+
+    private WorkoutDay archivedDay(Long id) {
+        return new WorkoutDay(id, "Archived Day " + id, id.intValue(), false);
     }
 }

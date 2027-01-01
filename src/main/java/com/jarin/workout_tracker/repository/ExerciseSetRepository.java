@@ -36,7 +36,7 @@ public class ExerciseSetRepository {
 
     public Optional<BigDecimal> findRunningPrE1rm(Long userId, Long exerciseId) {
         String sql = """
-                SELECT ROUND(MAX(CASE WHEN es.reps = 1 THEN es.weight_lbs ELSE es.weight_lbs * (30 + es.reps) / 30.0 END), 2)
+                SELECT ROUND(MAX(CASE WHEN es.reps = 1 THEN es.weight_lbs ELSE es.weight_lbs * (30.0 + es.reps) / 30.0 END), 2)
                 FROM exercise_sets es
                 JOIN workout_sessions ws ON ws.id = es.session_id
                 WHERE es.exercise_id = :exerciseId
@@ -134,7 +134,7 @@ public class ExerciseSetRepository {
                         wd.name AS workout_day_name,
                         COUNT(es.id) AS set_count,
                         MAX(es.weight_lbs) AS top_weight_lbs,
-                        COALESCE(SUM(es.weight_lbs * es.reps), 0) AS total_volume_lbs,
+                        SUM(es.weight_lbs * es.reps) AS raw_volume_lbs,
                         MAX(es.duration_seconds) AS top_duration_seconds,
                         SUM(es.duration_seconds) AS total_duration_seconds
                     FROM exercise_sets es
@@ -152,18 +152,27 @@ public class ExerciseSetRepository {
                     workout_day_name,
                     set_count,
                     top_weight_lbs,
-                    total_volume_lbs,
-                    top_weight_lbs - LAG(top_weight_lbs) OVER (
-                        ORDER BY completed_at ASC, session_id ASC
-                    ) AS top_weight_delta_lbs,
-                    total_volume_lbs - LAG(total_volume_lbs) OVER (
-                        ORDER BY completed_at ASC, session_id ASC
-                    ) AS volume_delta_lbs,
+                    COALESCE(raw_volume_lbs, 0) AS total_volume_lbs,
+                    CASE WHEN top_weight_lbs IS NOT NULL THEN
+                        top_weight_lbs - LAG(top_weight_lbs) OVER (
+                            PARTITION BY (top_weight_lbs IS NOT NULL)
+                            ORDER BY completed_at ASC, session_id ASC
+                        )
+                    END AS top_weight_delta_lbs,
+                    CASE WHEN raw_volume_lbs IS NOT NULL THEN
+                        raw_volume_lbs - LAG(raw_volume_lbs) OVER (
+                            PARTITION BY (raw_volume_lbs IS NOT NULL)
+                            ORDER BY completed_at ASC, session_id ASC
+                        )
+                    END AS volume_delta_lbs,
                     top_duration_seconds,
                     total_duration_seconds,
-                    top_duration_seconds - LAG(top_duration_seconds) OVER (
-                        ORDER BY completed_at ASC, session_id ASC
-                    ) AS top_duration_delta_seconds
+                    CASE WHEN top_duration_seconds IS NOT NULL THEN
+                        top_duration_seconds - LAG(top_duration_seconds) OVER (
+                            PARTITION BY (top_duration_seconds IS NOT NULL)
+                            ORDER BY completed_at ASC, session_id ASC
+                        )
+                    END AS top_duration_delta_seconds
                 FROM session_aggregates
                 ORDER BY completed_at ASC, session_id ASC
                 """;

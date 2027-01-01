@@ -1,6 +1,7 @@
 package com.jarin.workout_tracker.api.v1;
 
 import com.jarin.workout_tracker.api.v1.dto.AbandonSessionRequest;
+import com.jarin.workout_tracker.api.v1.dto.CompleteSessionRequest;
 import com.jarin.workout_tracker.api.v1.dto.LogSetRequest;
 import com.jarin.workout_tracker.api.v1.dto.StartSessionRequest;
 import com.jarin.workout_tracker.config.UserContextInterceptor;
@@ -10,6 +11,7 @@ import com.jarin.workout_tracker.domain.LoggedSetResult;
 import com.jarin.workout_tracker.domain.SessionDetail;
 import com.jarin.workout_tracker.domain.SessionSetDetail;
 import com.jarin.workout_tracker.domain.SessionStatus;
+import com.jarin.workout_tracker.domain.SessionSummary;
 import com.jarin.workout_tracker.domain.WorkoutSession;
 import com.jarin.workout_tracker.exception.GlobalExceptionHandler;
 import com.jarin.workout_tracker.exception.InvalidRequestException;
@@ -40,6 +42,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -477,6 +480,113 @@ class WorkoutSessionControllerTest {
                 .andExpect(jsonPath("$.errors.durationSeconds").exists());
 
         verifyNoInteractions(workoutSessionService);
+    }
+
+    @Test
+    void logSet_exceedingUpperBounds_returnsBadRequestProblemDetailWithFieldErrors() throws Exception {
+        mockMvc.perform(post("/api/v1/sessions/10/sets")
+                        .header(USER_HEADER, "1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "exerciseId": 5,
+                                  "setNumber": 1001,
+                                  "weightLbs": 135,
+                                  "reps": 10001,
+                                  "durationSeconds": 86401
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Validation Failed"))
+                .andExpect(jsonPath("$.errors.setNumber").exists())
+                .andExpect(jsonPath("$.errors.reps").exists())
+                .andExpect(jsonPath("$.errors.durationSeconds").exists());
+
+        verifyNoInteractions(workoutSessionService);
+    }
+
+    @Test
+    void logSet_atUpperBounds_returnsCreated() throws Exception {
+        LogSetRequest request = new LogSetRequest(5L, 1000, new BigDecimal("9999.99"), 10000, 86400);
+        ExerciseSet saved = new ExerciseSet(
+                107L, 10L, 5L, 1000, new BigDecimal("9999.99"), 10000, 86400, STARTED_AT
+        );
+        when(workoutSessionService.logSet(USER_ID, 10L, request))
+                .thenReturn(new LoggedSetResult(saved, false, new BigDecimal("3343329.99")));
+
+        mockMvc.perform(post("/api/v1/sessions/10/sets")
+                        .header(USER_HEADER, "1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "exerciseId": 5,
+                                  "setNumber": 1000,
+                                  "weightLbs": 9999.99,
+                                  "reps": 10000,
+                                  "durationSeconds": 86400
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.setNumber").value(1000))
+                .andExpect(jsonPath("$.reps").value(10000))
+                .andExpect(jsonPath("$.durationSeconds").value(86400));
+
+        verify(workoutSessionService).logSet(USER_ID, 10L, request);
+    }
+
+    @Test
+    void completeSession_withEmptyJsonObject_forwardsNullNotesAndPreservesExistingNotes() throws Exception {
+        SessionSummary summary = new SessionSummary(
+                10L, 1L, SessionStatus.COMPLETED, STARTED_AT, COMPLETED_AT, "Existing start note",
+                300L, "00:05:00", 3, new BigDecimal("1500.00")
+        );
+        when(workoutSessionService.completeSession(USER_ID, 10L, new CompleteSessionRequest(null)))
+                .thenReturn(summary);
+
+        mockMvc.perform(patch("/api/v1/sessions/10/complete")
+                        .header(USER_HEADER, "1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.notes").value("Existing start note"));
+
+        verify(workoutSessionService).completeSession(USER_ID, 10L, new CompleteSessionRequest(null));
+    }
+
+    @Test
+    void abandonSession_withEmptyJsonObject_forwardsNullNotesAndPreservesExistingNotes() throws Exception {
+        WorkoutSession abandoned = new WorkoutSession(
+                10L, 1L, SessionStatus.ABANDONED, STARTED_AT, COMPLETED_AT, "Existing start note"
+        );
+        when(workoutSessionService.abandonSession(USER_ID, 10L, new AbandonSessionRequest(null)))
+                .thenReturn(abandoned);
+
+        mockMvc.perform(patch("/api/v1/sessions/10/abandon")
+                        .header(USER_HEADER, "1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ABANDONED"))
+                .andExpect(jsonPath("$.notes").value("Existing start note"));
+
+        verify(workoutSessionService).abandonSession(USER_ID, 10L, new AbandonSessionRequest(null));
+    }
+
+    @Test
+    void getSessionDetail_unacceptableAcceptHeader_returns406ProblemDetail() throws Exception {
+        SessionDetail detail = new SessionDetail(
+                10L, 1L, "Chest & Triceps", SessionStatus.IN_PROGRESS, STARTED_AT, null, null, List.of()
+        );
+        when(workoutSessionService.getSessionDetail(USER_ID, 10L)).thenReturn(detail);
+
+        mockMvc.perform(get("/api/v1/sessions/10")
+                        .header(USER_HEADER, "1")
+                        .accept(MediaType.TEXT_PLAIN))
+                .andExpect(status().isNotAcceptable())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(406))
+                .andExpect(jsonPath("$.title").value("Not Acceptable"))
+                .andExpect(jsonPath("$.detail").value("Requested media type is not acceptable."));
     }
 
     @Test

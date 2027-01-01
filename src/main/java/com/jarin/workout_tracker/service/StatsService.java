@@ -19,6 +19,8 @@ import java.util.List;
 public class StatsService {
 
     private static final ZoneId DEFAULT_TIME_ZONE = ZoneId.of("UTC");
+    private static final int MIN_WEEK_START_YEAR = 1900;
+    private static final int MAX_WEEK_START_YEAR = 9999;
 
     private final StatsRepository statsRepository;
     private final Clock clock;
@@ -35,6 +37,13 @@ public class StatsService {
         }
 
         ZoneId zoneId = resolveTimeZone(timeZone);
+
+        if (weekStart != null
+                && (weekStart.getYear() < MIN_WEEK_START_YEAR || weekStart.getYear() > MAX_WEEK_START_YEAR)) {
+            throw new InvalidRequestException(
+                    "weekStart year must be between " + MIN_WEEK_START_YEAR + " and " + MAX_WEEK_START_YEAR
+            );
+        }
 
         LocalDate resolvedWeekStart = (weekStart != null)
                 ? weekStart
