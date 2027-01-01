@@ -51,7 +51,9 @@ interface ExerciseLoggerCardProps {
 }
 
 const MAX_WEIGHT_LBS = 9999.99;
-const MAX_INT = 2_147_483_647;
+const MAX_REPS = 10_000;
+const MAX_DURATION_SECONDS = 86_400;
+const MAX_DURATION_MINUTES = 1_440;
 const WHOLE_NUMBER_RE = /^\d+$/;
 const PLAIN_DECIMAL_RE = /^(?:\d+(?:\.\d*)?|\.\d+)$/;
 const WEIGHT_DECIMAL_RE = /^(?:\d+(?:\.\d{1,2})?|\.\d{1,2})$/;
@@ -62,7 +64,7 @@ function parseWholeNumber(raw: string): number | null {
     return null;
   }
   const parsed = Number(trimmed);
-  if (!Number.isSafeInteger(parsed) || parsed > MAX_INT) {
+  if (!Number.isSafeInteger(parsed)) {
     return null;
   }
   return parsed;
@@ -248,7 +250,7 @@ export function ExerciseLoggerCard({
     setHasEdited(true);
     setValidationError(null);
     const current = parseWholeNumber(reps) ?? 0;
-    const next = Math.min(MAX_INT, Math.max(1, current + delta));
+    const next = Math.min(MAX_REPS, Math.max(1, current + delta));
     setReps(String(next));
   }
 
@@ -269,13 +271,13 @@ export function ExerciseLoggerCard({
         setValidationError('Enter valid whole minutes and seconds (0–59).');
         return;
       }
+      if (m > MAX_DURATION_MINUTES || m * 60 + s > MAX_DURATION_SECONDS) {
+        setValidationError('Duration must be 24 hours (86,400 seconds) or less.');
+        return;
+      }
       const totalSeconds = m * 60 + s;
       if (totalSeconds <= 0) {
         setValidationError('Duration must be greater than 0 seconds.');
-        return;
-      }
-      if (totalSeconds > MAX_INT) {
-        setValidationError('Duration is too large.');
         return;
       }
       let parsedWeight: number | null = null;
@@ -299,6 +301,10 @@ export function ExerciseLoggerCard({
       const parsedReps = parseWholeNumber(reps);
       if (parsedReps === null || parsedReps <= 0) {
         setValidationError('Enter a whole number of reps greater than 0.');
+        return;
+      }
+      if (parsedReps > MAX_REPS) {
+        setValidationError('Reps must be 10,000 or less.');
         return;
       }
       let parsedWeight: number | null = null;
@@ -329,6 +335,10 @@ export function ExerciseLoggerCard({
       const parsedReps = parseWholeNumber(reps);
       if (parsedReps === null || parsedReps <= 0) {
         setValidationError('Enter a whole number of reps greater than 0.');
+        return;
+      }
+      if (parsedReps > MAX_REPS) {
+        setValidationError('Reps must be 10,000 or less.');
         return;
       }
       payload = {
@@ -591,6 +601,7 @@ export function ExerciseLoggerCard({
                   type="number"
                   inputMode="numeric"
                   min={0}
+                  max={MAX_DURATION_MINUTES}
                   step={1}
                   placeholder="20"
                   value={minutes}
@@ -633,6 +644,7 @@ export function ExerciseLoggerCard({
                   type="number"
                   inputMode="numeric"
                   min={0}
+                  max={MAX_DURATION_MINUTES}
                   step={1}
                   placeholder="1"
                   aria-label="Minutes"
@@ -715,6 +727,7 @@ export function ExerciseLoggerCard({
                     type="number"
                     inputMode="numeric"
                     min={1}
+                    max={MAX_REPS}
                     step={1}
                     placeholder="10"
                     value={reps}
@@ -814,6 +827,7 @@ export function ExerciseLoggerCard({
                     type="number"
                     inputMode="numeric"
                     min={1}
+                    max={MAX_REPS}
                     step={1}
                     placeholder="10"
                     value={reps}

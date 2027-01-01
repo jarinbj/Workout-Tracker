@@ -6,6 +6,7 @@ import com.jarin.workout_tracker.domain.Exercise;
 import com.jarin.workout_tracker.domain.ExerciseCatalogItem;
 import com.jarin.workout_tracker.domain.ExerciseHistory;
 import com.jarin.workout_tracker.domain.ExerciseHistoryEntry;
+import com.jarin.workout_tracker.domain.WorkoutDay;
 import com.jarin.workout_tracker.exception.DuplicateResourceException;
 import com.jarin.workout_tracker.exception.InvalidRequestException;
 import com.jarin.workout_tracker.exception.ResourceConflictException;
@@ -36,6 +37,7 @@ public class ExerciseService {
         this.exerciseSetRepository = exerciseSetRepository;
     }
 
+    @Transactional
     public Exercise createExercise(
             Long userId,
             Long workoutDayId,
@@ -54,13 +56,13 @@ public class ExerciseService {
         }
         String normalizedNotes = normalizeOptionalNotes(defaultNotes);
 
-        if (!workoutDayRepository.existsActiveById(userId, workoutDayId)) {
-            throw new ResourceNotFoundException("Workout day not found for id: " + workoutDayId);
-        }
+        WorkoutDay workoutDay = workoutDayRepository.findByIdForShare(userId, workoutDayId)
+                .filter(WorkoutDay::isActive)
+                .orElseThrow(() -> new ResourceNotFoundException("Workout day not found for id: " + workoutDayId));
         try {
             return exerciseRepository.createExercise(
                     userId,
-                    workoutDayId,
+                    workoutDay.id(),
                     normalizedName,
                     normalizedMuscleGroup,
                     equipmentType,
@@ -76,24 +78,31 @@ public class ExerciseService {
         if (request == null || !request.hasAnyField()) {
             throw new InvalidRequestException("At least one field must be provided to update an exercise.");
         }
+        if (request.workoutDayId() != null && request.workoutDayId() <= 0) {
+            throw new InvalidRequestException("Workout day id must be positive.");
+        }
 
         Exercise existing = exerciseRepository.findByIdForUpdate(userId, id)
                 .orElseThrow(() -> new ResourceNotFoundException("Exercise not found for id: " + id));
 
         Long targetWorkoutDayId = existing.workoutDayId();
-        if (request.workoutDayId() != null) {
-            if (request.workoutDayId() <= 0) {
-                throw new InvalidRequestException("Workout day id must be positive.");
+        boolean movingWorkoutDay = request.workoutDayId() != null
+                && !request.workoutDayId().equals(existing.workoutDayId());
+
+        if (movingWorkoutDay) {
+            WorkoutDay targetDay = workoutDayRepository.findByIdForShare(userId, request.workoutDayId())
+                    .filter(WorkoutDay::isActive)
+                    .orElseThrow(() -> new ResourceNotFoundException("Workout day not found for id: " + request.workoutDayId()));
+            targetWorkoutDayId = targetDay.id();
+        } else if (Boolean.TRUE.equals(request.isActive())) {
+            boolean parentDayActive = workoutDayRepository.findByIdForShare(userId, existing.workoutDayId())
+                    .map(WorkoutDay::isActive)
+                    .orElse(false);
+            if (!parentDayActive) {
+                throw new ResourceConflictException(
+                        "Cannot reactivate exercise while its workout day (" + existing.workoutDayId() + ") is archived."
+                );
             }
-            if (!workoutDayRepository.existsActiveById(userId, request.workoutDayId())) {
-                throw new ResourceNotFoundException("Workout day not found for id: " + request.workoutDayId());
-            }
-            targetWorkoutDayId = request.workoutDayId();
-        } else if (Boolean.TRUE.equals(request.isActive())
-                && !workoutDayRepository.existsActiveById(userId, existing.workoutDayId())) {
-            throw new ResourceConflictException(
-                    "Cannot reactivate exercise while its workout day (" + existing.workoutDayId() + ") is archived."
-            );
         }
 
         String targetName = normalizeRequiredField(request.name(), existing.name(), "Exercise name");

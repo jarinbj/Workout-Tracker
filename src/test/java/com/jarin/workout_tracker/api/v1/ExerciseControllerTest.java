@@ -224,7 +224,7 @@ class ExerciseControllerTest {
                                 new BigDecimal("25.00"),
                                 BigDecimal.ZERO,
                                 null,
-                                BigDecimal.ZERO,
+                                null,
                                 75,
                                 135L,
                                 15
@@ -248,6 +248,7 @@ class ExerciseControllerTest {
                 .andExpect(jsonPath("$.history[1].workoutDayName").value("Chest & Triceps"))
                 .andExpect(jsonPath("$.history[1].topWeightLbs").value(25.00))
                 .andExpect(jsonPath("$.history[1].totalVolumeLbs").value(0))
+                .andExpect(jsonPath("$.history[1].volumeDeltaLbs").isEmpty())
                 .andExpect(jsonPath("$.history[1].topDurationSeconds").value(75))
                 .andExpect(jsonPath("$.history[1].totalDurationSeconds").value(135))
                 .andExpect(jsonPath("$.history[1].topDurationDeltaSeconds").value(15));

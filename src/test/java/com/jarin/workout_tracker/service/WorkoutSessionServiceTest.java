@@ -212,6 +212,26 @@ class WorkoutSessionServiceTest {
     }
 
     @Test
+    void logSet_maxWeightAndRepsBoundary_calculatesE1rmWithoutOverflow() {
+        WorkoutSession activeSession = activeSession(10L, 1L);
+        LogSetRequest request = new LogSetRequest(5L, 1000, new BigDecimal("9999.99"), 10000, null);
+        ExerciseSet savedSet = new ExerciseSet(
+                107L, 10L, 5L, 1000, new BigDecimal("9999.99"), 10000, null, START_TIME
+        );
+
+        when(workoutSessionRepository.findByIdForUpdate(USER_ID, 10L)).thenReturn(Optional.of(activeSession));
+        when(exerciseRepository.existsActiveById(USER_ID, 5L)).thenReturn(true);
+        when(exerciseSetRepository.findRunningPrE1rm(USER_ID, 5L)).thenReturn(Optional.of(new BigDecimal("3343329.98")));
+        when(exerciseSetRepository.createSet(10L, 5L, 1000, new BigDecimal("9999.99"), 10000, null))
+                .thenReturn(savedSet);
+
+        LoggedSetResult result = workoutSessionService.logSet(USER_ID, 10L, request);
+
+        assertEquals(new BigDecimal("3343329.99"), result.calculated1RM());
+        assertTrue(result.isPersonalRecord());
+    }
+
+    @Test
     void logSet_explicitSetNumber_skipsAutoIncrementAndTieIsNotPr() {
         WorkoutSession activeSession = activeSession(10L, 1L);
         LogSetRequest request = new LogSetRequest(5L, 3, new BigDecimal("100.00"), 10, null);
@@ -406,6 +426,40 @@ class WorkoutSessionServiceTest {
     }
 
     @Test
+    void completeSession_withEmptyOrNullNotesPayload_preservesExistingNotes() {
+        WorkoutSession completed = new WorkoutSession(
+                10L, 1L, SessionStatus.COMPLETED, START_TIME, COMPLETE_TIME, "Initial note"
+        );
+        SessionStats stats = new SessionStats(0, BigDecimal.ZERO);
+
+        when(workoutSessionRepository.completeSession(USER_ID, 10L, false, null))
+                .thenReturn(Optional.of(completed));
+        when(exerciseSetRepository.getSessionStats(USER_ID, 10L)).thenReturn(stats);
+
+        SessionSummary summary = workoutSessionService.completeSession(USER_ID, 10L, new CompleteSessionRequest(null));
+
+        assertEquals("Initial note", summary.notes());
+        verify(workoutSessionRepository).completeSession(USER_ID, 10L, false, null);
+    }
+
+    @Test
+    void completeSession_withBlankNotesBody_clearsExistingNotes() {
+        WorkoutSession completed = new WorkoutSession(
+                10L, 1L, SessionStatus.COMPLETED, START_TIME, COMPLETE_TIME, null
+        );
+        SessionStats stats = new SessionStats(0, BigDecimal.ZERO);
+
+        when(workoutSessionRepository.completeSession(USER_ID, 10L, true, null))
+                .thenReturn(Optional.of(completed));
+        when(exerciseSetRepository.getSessionStats(USER_ID, 10L)).thenReturn(stats);
+
+        SessionSummary summary = workoutSessionService.completeSession(USER_ID, 10L, new CompleteSessionRequest("   "));
+
+        assertNull(summary.notes());
+        verify(workoutSessionRepository).completeSession(USER_ID, 10L, true, null);
+    }
+
+    @Test
     void completeSession_missingOrOtherUsersSession_throwsResourceNotFound() {
         when(workoutSessionRepository.completeSession(OTHER_USER_ID, 10L, false, null)).thenReturn(Optional.empty());
         when(workoutSessionRepository.findById(OTHER_USER_ID, 10L)).thenReturn(Optional.empty());
@@ -471,6 +525,21 @@ class WorkoutSessionServiceTest {
         WorkoutSession result = workoutSessionService.abandonSession(USER_ID, 10L, null);
 
         assertEquals(abandoned, result);
+        verify(workoutSessionRepository).abandonSession(USER_ID, 10L, false, null);
+        verify(workoutSessionRepository, never()).findById(anyLong(), anyLong());
+    }
+
+    @Test
+    void abandonSession_withEmptyOrNullNotesPayload_preservesExistingNotes() {
+        WorkoutSession abandoned = new WorkoutSession(
+                10L, 1L, SessionStatus.ABANDONED, START_TIME, COMPLETE_TIME, "Initial note"
+        );
+        when(workoutSessionRepository.abandonSession(USER_ID, 10L, false, null))
+                .thenReturn(Optional.of(abandoned));
+
+        WorkoutSession result = workoutSessionService.abandonSession(USER_ID, 10L, new AbandonSessionRequest(null));
+
+        assertEquals("Initial note", result.notes());
         verify(workoutSessionRepository).abandonSession(USER_ID, 10L, false, null);
         verify(workoutSessionRepository, never()).findById(anyLong(), anyLong());
     }

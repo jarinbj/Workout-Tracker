@@ -103,7 +103,7 @@ public class WorkoutSessionService {
     public SessionSummary completeSession(Long userId, Long sessionId, CompleteSessionRequest request) {
         String notes = null;
         boolean updateNotes = false;
-        if (request != null) {
+        if (request != null && request.notes() != null) {
             updateNotes = true;
             notes = normalizeNotes(request.notes());
         }
@@ -137,7 +137,7 @@ public class WorkoutSessionService {
     public WorkoutSession abandonSession(Long userId, Long sessionId, AbandonSessionRequest request) {
         String notes = null;
         boolean updateNotes = false;
-        if (request != null) {
+        if (request != null && request.notes() != null) {
             updateNotes = true;
             notes = normalizeNotes(request.notes());
         }

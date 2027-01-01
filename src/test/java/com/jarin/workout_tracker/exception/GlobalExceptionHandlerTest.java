@@ -5,9 +5,11 @@ import org.springframework.core.MethodParameter;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
 import org.springframework.validation.BeanPropertyBindingResult;
 import org.springframework.validation.FieldError;
 import org.springframework.validation.ObjectError;
+import org.springframework.web.HttpMediaTypeNotAcceptableException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
@@ -72,6 +74,20 @@ class GlobalExceptionHandlerTest {
 
         assertEquals(HttpStatus.UNSUPPORTED_MEDIA_TYPE.value(), withoutTypeDetail.getStatus());
         assertEquals("Content type is not supported.", withoutTypeDetail.getDetail());
+    }
+
+    @Test
+    void handleMediaTypeNotAcceptable_returns406ProblemDetailWithProblemJsonContentType() {
+        HttpMediaTypeNotAcceptableException ex = new HttpMediaTypeNotAcceptableException(List.of(MediaType.APPLICATION_JSON));
+
+        ResponseEntity<ProblemDetail> response = handler.handleMediaTypeNotAcceptable(ex);
+
+        assertEquals(HttpStatus.NOT_ACCEPTABLE, response.getStatusCode());
+        assertEquals(MediaType.APPLICATION_PROBLEM_JSON, response.getHeaders().getContentType());
+        assertNotNull(response.getBody());
+        assertEquals(HttpStatus.NOT_ACCEPTABLE.value(), response.getBody().getStatus());
+        assertEquals("Not Acceptable", response.getBody().getTitle());
+        assertEquals("Requested media type is not acceptable.", response.getBody().getDetail());
     }
 
     @SuppressWarnings("unused")

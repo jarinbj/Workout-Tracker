@@ -239,4 +239,65 @@ class StatsServiceTest {
         );
         verifyNoInteractions(statsRepository);
     }
+
+    @Test
+    void getWeeklyVolume_rejectsOutOfRangeWeekStartYears() {
+        Clock fixedClock = Clock.fixed(Instant.parse("2026-12-27T12:00:00Z"), ZoneOffset.UTC);
+        StatsService statsService = new StatsService(statsRepository, fixedClock);
+
+        InvalidRequestException tooEarly = assertThrows(
+                InvalidRequestException.class,
+                () -> statsService.getWeeklyVolume(USER_ID, LocalDate.of(1899, 12, 31), 0, "UTC")
+        );
+        assertEquals("weekStart year must be between 1900 and 9999", tooEarly.getMessage());
+
+        InvalidRequestException tooLate = assertThrows(
+                InvalidRequestException.class,
+                () -> statsService.getWeeklyVolume(USER_ID, LocalDate.of(10000, 1, 1), 0, "UTC")
+        );
+        assertEquals("weekStart year must be between 1900 and 9999", tooLate.getMessage());
+
+        assertThrows(
+                InvalidRequestException.class,
+                () -> statsService.getWeeklyVolume(USER_ID, LocalDate.of(999999999, 12, 31), 0, "UTC")
+        );
+        assertThrows(
+                InvalidRequestException.class,
+                () -> statsService.getWeeklyVolume(USER_ID, LocalDate.of(-5000, 1, 1), 0, "UTC")
+        );
+        verifyNoInteractions(statsRepository);
+    }
+
+    @Test
+    void getWeeklyVolume_acceptsBoundaryWeekStartYears() {
+        Clock fixedClock = Clock.fixed(Instant.parse("2026-12-27T12:00:00Z"), ZoneOffset.UTC);
+        StatsService statsService = new StatsService(statsRepository, fixedClock);
+
+        LocalDate minDate = LocalDate.of(1900, 1, 1);
+        Instant minStart = Instant.parse("1900-01-01T00:00:00Z");
+        Instant minEnd = Instant.parse("1900-01-08T00:00:00Z");
+        when(statsRepository.findWeeklyVolume(USER_ID, minStart, minEnd, 0)).thenReturn(List.of());
+
+        WeeklyVolume minResult = statsService.getWeeklyVolume(USER_ID, minDate, 0, "UTC");
+        assertEquals(minDate, minResult.weekStart());
+        verify(statsRepository).findWeeklyVolume(USER_ID, minStart, minEnd, 0);
+
+        LocalDate maxDate = LocalDate.of(9999, 12, 31);
+        Instant maxStart = Instant.parse("9999-12-31T00:00:00Z");
+        Instant maxEnd = Instant.parse("+10000-01-07T00:00:00Z");
+        when(statsRepository.findWeeklyVolume(USER_ID, maxStart, maxEnd, 0)).thenReturn(List.of());
+
+        WeeklyVolume maxResult = statsService.getWeeklyVolume(USER_ID, maxDate, 0, "UTC");
+        assertEquals(maxDate, maxResult.weekStart());
+        verify(statsRepository).findWeeklyVolume(USER_ID, maxStart, maxEnd, 0);
+
+        Instant maxDenverStart = Instant.parse("9999-12-31T07:00:00Z");
+        Instant maxDenverEnd = Instant.parse("+10000-01-07T07:00:00Z");
+        when(statsRepository.findWeeklyVolume(USER_ID, maxDenverStart, maxDenverEnd, 0)).thenReturn(List.of());
+
+        WeeklyVolume maxDenverResult = statsService.getWeeklyVolume(USER_ID, maxDate, 0, "America/Denver");
+        assertEquals(maxDate, maxDenverResult.weekStart());
+        assertEquals("America/Denver", maxDenverResult.timeZone());
+        verify(statsRepository).findWeeklyVolume(USER_ID, maxDenverStart, maxDenverEnd, 0);
+    }
 }

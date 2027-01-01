@@ -100,7 +100,7 @@ public class WorkoutSessionRepository {
         String sql = """
                 UPDATE workout_sessions
                 SET status = :targetStatus,
-                    completed_at = NOW(),
+                    completed_at = GREATEST(NOW(), started_at),
                     notes = CASE WHEN :updateNotes THEN :notes ELSE notes END
                 WHERE id = :id
                   AND user_id = :userId

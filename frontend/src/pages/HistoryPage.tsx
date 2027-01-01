@@ -480,7 +480,7 @@ export function HistoryPage() {
                         Sessions (Newest First)
                       </span>
                       <span className="shrink-0 text-xs text-slate-500">
-                        vs. prior session
+                        vs. prior comparable
                       </span>
                     </div>
 

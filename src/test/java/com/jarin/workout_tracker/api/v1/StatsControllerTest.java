@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -24,6 +25,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -150,5 +152,44 @@ class StatsControllerTest {
                 .andExpect(jsonPath("$.detail").value("Invalid timeZone: 'Mars/Olympus_Mons'"));
 
         verify(statsService).getWeeklyVolume(USER_ID, null, 0, "Mars/Olympus_Mons");
+    }
+
+    @Test
+    void getWeeklyVolume_returnsBadRequestForOutOfRangeWeekStartYear() throws Exception {
+        LocalDate extremeDate = LocalDate.of(300000, 1, 1);
+        when(statsService.getWeeklyVolume(USER_ID, extremeDate, 0, null))
+                .thenThrow(new InvalidRequestException("weekStart year must be between 1900 and 9999"));
+
+        mockMvc.perform(get("/api/v1/stats/weekly-volume")
+                        .header(USER_HEADER, "1")
+                        .param("weekStart", "+300000-01-01"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Invalid Request"))
+                .andExpect(jsonPath("$.detail").value("weekStart year must be between 1900 and 9999"));
+
+        verify(statsService).getWeeklyVolume(USER_ID, extremeDate, 0, null);
+    }
+
+    @Test
+    void getWeeklyVolume_unacceptableAcceptHeader_returns406ProblemDetail() throws Exception {
+        LocalDate weekStart = LocalDate.of(2026, 12, 14);
+        WeeklyVolume weeklyVolume = new WeeklyVolume(
+                weekStart,
+                Instant.parse("2026-12-14T00:00:00Z"),
+                Instant.parse("2026-12-21T00:00:00Z"),
+                "UTC",
+                0,
+                List.of()
+        );
+        when(statsService.getWeeklyVolume(USER_ID, weekStart, 0, null)).thenReturn(weeklyVolume);
+
+        mockMvc.perform(get("/api/v1/stats/weekly-volume")
+                        .header(USER_HEADER, "1")
+                        .param("weekStart", "2026-12-14")
+                        .accept(MediaType.TEXT_PLAIN))
+                .andExpect(status().isNotAcceptable())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(406))
+                .andExpect(jsonPath("$.title").value("Not Acceptable"));
     }
 }

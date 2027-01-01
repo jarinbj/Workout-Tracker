@@ -43,23 +43,6 @@ public class WorkoutDayRepository {
                 .list();
     }
 
-    public boolean existsActiveById(Long userId, Long id) {
-        String sql = """
-                SELECT EXISTS (
-                    SELECT 1
-                    FROM workout_days
-                    WHERE id = :id
-                      AND user_id = :userId
-                      AND is_active = TRUE
-                )
-                """;
-        return jdbcClient.sql(sql)
-                .param("id", id)
-                .param("userId", userId)
-                .query(Boolean.class)
-                .single();
-    }
-
     public Optional<WorkoutDay> findById(Long userId, Long id) {
         String sql = """
                 SELECT id, name, rotation_order, is_active
@@ -96,6 +79,21 @@ public class WorkoutDayRepository {
                 WHERE id = :id
                   AND user_id = :userId
                 FOR UPDATE
+                """;
+        return jdbcClient.sql(sql)
+                .param("id", id)
+                .param("userId", userId)
+                .query(WorkoutDay.class)
+                .optional();
+    }
+
+    public Optional<WorkoutDay> findByIdForShare(Long userId, Long id) {
+        String sql = """
+                SELECT id, name, rotation_order, is_active
+                FROM workout_days
+                WHERE id = :id
+                  AND user_id = :userId
+                FOR SHARE
                 """;
         return jdbcClient.sql(sql)
                 .param("id", id)

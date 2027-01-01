@@ -114,11 +114,14 @@ public class ExerciseRepository {
 
     public Optional<Exercise> findActiveById(Long userId, Long id) {
         String sql = """
-                SELECT id, workout_day_id, name, muscle_group, equipment_type, default_notes, is_active
-                FROM exercises
-                WHERE id = :id
-                  AND user_id = :userId
-                  AND is_active = TRUE
+                SELECT e.id, e.workout_day_id, e.name, e.muscle_group, e.equipment_type, e.default_notes, e.is_active
+                FROM exercises e
+                JOIN workout_days wd ON wd.id = e.workout_day_id
+                WHERE e.id = :id
+                  AND e.user_id = :userId
+                  AND wd.user_id = :userId
+                  AND e.is_active = TRUE
+                  AND wd.is_active = TRUE
                 """;
         return jdbcClient.sql(sql)
                 .param("id", id)
