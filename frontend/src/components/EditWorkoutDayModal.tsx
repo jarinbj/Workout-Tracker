@@ -6,6 +6,11 @@ import type {
   WorkoutDayResponse,
 } from '../api/types';
 import { useEscapeKey } from '../utils/useEscapeKey';
+import {
+  MAX_INT32,
+  parsePositiveInt32,
+  validatePositiveInt32,
+} from '../utils/validation';
 import { ErrorBanner } from './ErrorBanner';
 
 interface EditWorkoutDayModalProps {
@@ -70,10 +75,9 @@ export function EditWorkoutDayModal({
   }
 
   const trimmedName = name.trim();
-  const parsedOrder = Number(rotationOrder);
+  const parsedOrder = parsePositiveInt32(rotationOrder);
   const hasChanges =
     trimmedName !== workoutDay.name ||
-    rotationOrder.trim() === '' ||
     parsedOrder !== workoutDay.rotationOrder;
 
   function clearFieldError(field: string) {
@@ -92,6 +96,7 @@ export function EditWorkoutDayModal({
       return;
     }
 
+    const orderResult = validatePositiveInt32(rotationOrder, 'Rotation order');
     const localErrors: Record<string, string> = {};
 
     if (!trimmedName) {
@@ -100,16 +105,11 @@ export function EditWorkoutDayModal({
       localErrors.name = 'Name must be 100 characters or fewer.';
     }
 
-    if (
-      rotationOrder.trim() === '' ||
-      !Number.isInteger(parsedOrder) ||
-      parsedOrder <= 0
-    ) {
-      localErrors.rotationOrder =
-        'Rotation order must be a positive whole number.';
+    if ('error' in orderResult) {
+      localErrors.rotationOrder = orderResult.error;
     }
 
-    if (Object.keys(localErrors).length > 0) {
+    if (Object.keys(localErrors).length > 0 || 'error' in orderResult) {
       setFieldErrors(localErrors);
       setApiError(null);
       return;
@@ -119,8 +119,8 @@ export function EditWorkoutDayModal({
     if (trimmedName !== workoutDay.name) {
       payload.name = trimmedName;
     }
-    if (parsedOrder !== workoutDay.rotationOrder) {
-      payload.rotationOrder = parsedOrder;
+    if (orderResult.value !== workoutDay.rotationOrder) {
+      payload.rotationOrder = orderResult.value;
     }
 
     if (Object.keys(payload).length === 0) {
@@ -264,6 +264,7 @@ export function EditWorkoutDayModal({
               type="number"
               inputMode="numeric"
               min={1}
+              max={MAX_INT32}
               step={1}
               placeholder="1"
               value={rotationOrder}

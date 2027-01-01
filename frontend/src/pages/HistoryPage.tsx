@@ -72,6 +72,7 @@ export function HistoryPage() {
       : null;
 
   const [catalogLoading, setCatalogLoading] = useState(true);
+  const [catalogLoaded, setCatalogLoaded] = useState(false);
   const [catalog, setCatalog] = useState<ExerciseCatalogItemResponse[]>([]);
   const [selectedId, setSelectedId] = useState<number | null>(() => {
     if (!paramExerciseId) {
@@ -83,18 +84,29 @@ export function HistoryPage() {
 
   const [historyLoading, setHistoryLoading] = useState(false);
   const [history, setHistory] = useState<ExerciseHistoryResponse | null>(null);
-  const [error, setError] = useState<ApiError | Error | null>(null);
+  const [catalogError, setCatalogError] = useState<ApiError | Error | null>(
+    null,
+  );
+  const [historyError, setHistoryError] = useState<ApiError | Error | null>(
+    null,
+  );
 
   const [selectorOpen, setSelectorOpen] = useState(false);
   const [query, setQuery] = useState('');
+  const catalogReqSeqRef = useRef(0);
   const historyReqSeqRef = useRef(0);
 
   const loadCatalog = useCallback(async () => {
+    const reqId = ++catalogReqSeqRef.current;
     setCatalogLoading(true);
-    setError(null);
+    setCatalogError(null);
     try {
       const items = await api.listExercises();
+      if (reqId !== catalogReqSeqRef.current) {
+        return;
+      }
       setCatalog(items);
+      setCatalogLoaded(true);
       setSelectedId((prev) => {
         if (prev !== null) {
           return prev;
@@ -102,13 +114,18 @@ export function HistoryPage() {
         return items.length > 0 ? items[0].id : null;
       });
     } catch (err: unknown) {
-      setError(
+      if (reqId !== catalogReqSeqRef.current) {
+        return;
+      }
+      setCatalogError(
         err instanceof Error
           ? err
           : new Error('Failed to load exercise catalog.'),
       );
     } finally {
-      setCatalogLoading(false);
+      if (reqId === catalogReqSeqRef.current) {
+        setCatalogLoading(false);
+      }
     }
   }, []);
 
@@ -130,7 +147,7 @@ export function HistoryPage() {
   const loadHistory = useCallback(async (exerciseId: number) => {
     const reqId = ++historyReqSeqRef.current;
     setHistoryLoading(true);
-    setError(null);
+    setHistoryError(null);
     try {
       const data = await api.getExerciseHistory(exerciseId);
       if (reqId !== historyReqSeqRef.current) {
@@ -142,7 +159,7 @@ export function HistoryPage() {
         return;
       }
       setHistory(null);
-      setError(
+      setHistoryError(
         err instanceof Error
           ? err
           : new Error('Failed to load exercise history.'),
@@ -242,6 +259,16 @@ export function HistoryPage() {
   }, [history]);
 
   const isRefreshing = catalogLoading || historyLoading;
+  const activeError = catalogError ?? historyError;
+
+  function handleRefresh() {
+    if (!catalogLoaded || catalog.length === 0 || selectedId === null) {
+      void loadCatalog();
+    }
+    if (selectedId !== null) {
+      void loadHistory(selectedId);
+    }
+  }
 
   return (
     <div className="min-h-dvh bg-slate-950 pb-24 text-slate-100">
@@ -279,13 +306,7 @@ export function HistoryPage() {
             <ProfileSwitcher />
             <button
               type="button"
-              onClick={() => {
-                if (selectedId !== null) {
-                  void loadHistory(selectedId);
-                } else {
-                  void loadCatalog();
-                }
-              }}
+              onClick={handleRefresh}
               disabled={isRefreshing}
               aria-label="Refresh history"
               className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl border border-slate-800 bg-slate-900 text-slate-300 transition hover:bg-slate-800 active:scale-95 disabled:opacity-50"
@@ -300,23 +321,44 @@ export function HistoryPage() {
 
       <main className="mx-auto max-w-lg space-y-4 px-4 pt-4">
         <ErrorBanner
-          error={error}
-          onRetry={() => {
-            if (selectedId !== null) {
-              void loadHistory(selectedId);
+          error={activeError}
+          onRetry={handleRefresh}
+          onDismiss={() => {
+            if (catalogError) {
+              setCatalogError(null);
             } else {
-              void loadCatalog();
+              setHistoryError(null);
             }
           }}
-          onDismiss={() => setError(null)}
         />
 
-        {catalogLoading ? (
+        {catalogLoading && !catalogLoaded ? (
           <div className="space-y-3 py-4">
             <div className="h-14 animate-pulse rounded-2xl bg-slate-900" />
             <div className="h-28 animate-pulse rounded-2xl bg-slate-900" />
             <div className="h-28 animate-pulse rounded-2xl bg-slate-900" />
           </div>
+        ) : !catalogLoaded && catalog.length === 0 ? (
+          <section className="rounded-2xl border border-rose-500/30 bg-slate-900/70 p-6 text-center">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-500/15 text-rose-300">
+              <Dumbbell className="h-6 w-6" />
+            </div>
+            <h2 className="mt-3 text-lg font-semibold text-white">
+              Could not load exercises
+            </h2>
+            <p className="mt-1.5 text-sm text-slate-400">
+              Unable to load your exercise catalog right now. Try again to view
+              progression history.
+            </p>
+            <button
+              type="button"
+              onClick={handleRefresh}
+              className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-500 px-4 text-sm font-bold text-slate-950 transition hover:bg-emerald-400 active:scale-[0.98]"
+            >
+              <RefreshCw className="h-4 w-4" />
+              Retry
+            </button>
+          </section>
         ) : catalog.length === 0 ? (
           <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 text-center">
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-800 text-slate-400">
