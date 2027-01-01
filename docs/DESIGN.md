@@ -1,6 +1,6 @@
 # **Workout Progression API — Design Document & Roadmap**
 
-*Author: Jarin Jensen \| Created: December 8, 2026 \| Status: In Progress (Milestones 1, 2, 3, 4, Catalog Edit/Archive, Household Multi-User / Timed-Set & Backend Hardening Complete — Portfolio & Production Readiness Sprint Queued: Testcontainers \#55, Milestone 5 AWS S3/IAM \#56, README Polish \#57)*  
+*Author: Jarin Jensen \| Created: December 8, 2026 \| Status: In Progress (Milestones 1, 2, 3, 4, Catalog Edit/Archive, Household Multi-User / Timed-Set & Backend Hardening Complete — Portfolio & Production Readiness Sprint Queued: Testcontainers \#55, Milestone 5 AWS + Terraform Cloud Lab \#56, README Polish \#57)*  
 *Target Stack: Java 25 (LTS), Spring Boot 4.2, Maven, PostgreSQL 19, Flyway, Spring Data JDBC (JdbcClient), JUnit 5 & Mockito, OpenAPI/Swagger UI, React + TypeScript + Vite + Tailwind CSS (`/frontend`), Docker Compose, GitHub Actions, AWS S3 (IAM).*  
 *Shared Brain Location: docs/DESIGN.md in Git (live source of truth for Google Antigravity as of December 27, 2026); this Google Doc serves as the milestone snapshot/backup.*
 
@@ -175,12 +175,11 @@ All endpoints live under `/api/v1`, validate payloads with Bean Validation (`@Va
 - [x] Add secondary Progress & Catalog views: Exercise Progression History (`GET /api/v1/exercises/{id}/history`), Weekly Muscle Volume (`GET /api/v1/stats/weekly-volume`), and quick modals to add workout days and exercises (`POST /api/v1/workout-days`, `POST /api/v1/exercises`) (Completed — Issue \#23).  
 - [x] Package `/frontend` into the multi-stage `Dockerfile` (`node:22-alpine` -> Spring Boot static resources + SPA fallback preserving `/api/**` 404s and `/swagger-ui/**`), add a `frontend` build/typecheck job to `.github/workflows/ci.yml`, add mobile web manifest/icons, update `docs/DEPLOYMENT.md` & `README.md`, and verify live on Proxmox from a phone over Tailscale (Completed — Issue \#24).
 
-## **Milestone 5: Core AWS Building Blocks (Tier 2 — AWS) (Queued — Issue \#56)**
+## **Milestone 5: Core AWS Building Blocks & Terraform Cloud Lab (Tier 2 — AWS) (Queued — Issue \#56)**
 
-- [ ] Ensure AWS root MFA and a low monthly billing alarm (\$5–\$10) are active before creating any resources.  
-- [ ] Create a private S3 bucket (block all public access, default encryption enabled) and a least-privilege IAM policy/user scoped strictly to `s3:PutObject` and `s3:ListBucket` on `backups/workout-tracker/*`.  
-- [ ] Extend the Proxmox backup script to upload nightly compressed `pg_dump` files to S3 and verify a restore into your local dev Postgres database works end-to-end.  
-- [ ] *(Optional Cloud Lab)* Run a short-lived ECS Fargate \+ private RDS PostgreSQL dry run with locked-down security groups, inspect logs in CloudWatch, then tear down all compute/DB resources to keep AWS spend near zero.
+- [ ] Ensure AWS root MFA and a low monthly billing alarm (\$5) are active on the AWS Free Plan before creating any resources.  
+- [ ] Write reproducible Terraform (`infra/terraform/`) deploying the containerized app to AWS (ECS Fargate + private RDS PostgreSQL + Secrets Manager + least-privilege IAM execution/task roles + CloudWatch Logs + private encrypted S3 bucket with Lifecycle expiration & no-delete backup policy).  
+- [ ] Extend `scripts/backup-db.sh` with opt-in S3 upload support (`S3_BUCKET`/`S3_PREFIX`, backward-compatible when unset), verify live AWS deployment + CloudWatch logs + S3 restore drill, and run `terraform destroy` the same day so ongoing AWS spend returns to \$0.00.
 
 ## **Later / Nice-to-Have Ideas (Post-Core)**
 
@@ -234,8 +233,8 @@ All endpoints live under `/api/v1`, validate payloads with Bean Validation (`@Va
 ## **Up Next (Ready Queue)**
 
 * **Issue \#55 (`backend`, `sql`, `enhancement`) — Add Testcontainers PostgreSQL 19 integration & concurrency test suite to CI:** Add Testcontainers (`postgres:19` + `@ServiceConnection`) and `maven-failsafe-plugin` (`*IT.java` keeping `.\mvnw.cmd test` 100% DB-free and Docker-free) to verify clean & populated `V1 -> V2` Flyway migrations, DB-level composite FKs, real PostgreSQL execution of `DENSE_RANK()` / `LAG()` / `weekly-volume` / `DELETE ... USING` & cross-user `404` isolation, and multi-threaded `idx_one_active_session` + `SELECT ... FOR UPDATE` concurrency guarantees; wire an `Integration Tests` job into `.github/workflows/ci.yml`.
-* **Issue \#56 (`devops`, `enhancement`) — Milestone 5: Add opt-in AWS S3 offsite backups with least-privilege IAM & restore drill:** Verify AWS root MFA & billing alarm ($5–$10), create a private encrypted S3 bucket with Lifecycle retention, commit a sanitized least-privilege IAM policy (`docs/iam-backup-policy.json` scoped strictly to `s3:PutObject` and prefix-conditioned `s3:ListBucket` on `backups/workout-tracker/*`, zero `s3:DeleteObject`), extend `scripts/backup-db.sh` with opt-in `S3_BUCKET`/`S3_PREFIX` upload (backward-compatible when unset, fail-loud without pruning on upload error), update `.env.example` & `docs/DEPLOYMENT.md`, and run a full S3 download -> local Postgres 19 restore drill.
-* **Issue \#57 (`documentation`, `enhancement`) — Refresh README for portfolio polish: current API/multi-user docs, architecture diagram & UI screenshots:** Sync `README.md` to all 20 live endpoints (`V1` + `V2`, `/api/v1/users`, `?includeArchived=true`, `?timeZone=`, timed sets, Testcontainers, AWS S3 backups), add a Security & Multi-Tenancy Boundary callout (ADR-04 Tailscale + `X-User-Id` vs. OIDC/JWT in public SaaS), embed a GitHub-rendered Mermaid architecture diagram, and add 2–3 clean `390×844` mobile UI screenshots under `docs/images/` (excluded from Docker context).
+* **Issue \#56 (`devops`, `enhancement`) — Milestone 5: Short-lived AWS + Terraform Cloud Lab (ECS Fargate, RDS, Secrets Manager, IAM, CloudWatch & S3) with same-day teardown:** Verify AWS Free Plan guardrails (root MFA + \$5 billing alarm), build reproducible Terraform (`infra/terraform/`) deploying the containerized API to ECS Fargate + private RDS PostgreSQL + Secrets Manager + least-privilege IAM roles (zero static app keys) + CloudWatch Logs + private encrypted S3 bucket (Lifecycle retention, no-delete IAM policy) with opt-in `scripts/backup-db.sh` S3 support, verify live end-to-end + S3 restore drill, document in `docs/AWS_LAB.md`, and run `terraform destroy` the same day for \$0 ongoing AWS cost.
+* **Issue \#57 (`documentation`, `enhancement`) — Refresh README for portfolio polish: current API/multi-user docs, architecture diagram & UI screenshots:** Sync `README.md` to all 20 live endpoints (`V1` + `V2`, `/api/v1/users`, `?includeArchived=true`, `?timeZone=`, timed sets, Testcontainers, AWS + Terraform Cloud Lab), add a Security & Multi-Tenancy Boundary callout (ADR-04 Tailscale + `X-User-Id` vs. OIDC/JWT in public SaaS), embed a GitHub-rendered Mermaid architecture diagram, and add 2–3 clean `390×844` mobile UI screenshots under `docs/images/` (excluded from Docker context).
 
 ## **Parking Lot / Deferred Follow-Ups**
 
